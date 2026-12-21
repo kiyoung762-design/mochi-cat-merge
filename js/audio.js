@@ -169,6 +169,123 @@
     }
   }
 
+  /* ---------------- BGM — cute bakery loop (HTMLAudioElement) ---------------- */
+  var BGM_VOL = 0.32;        // gentle default volume so merge / combo SFX stay crisp
+  var BGM_DUCK = 0.10;       // lowered level while the game-over modal is up
+  var BGM_FADE_STEP = 0.012; // volume step per tick (~1.1s soft fade-in from 0)
+  var BGM_TICK = 40;
+  var bgmEl = null;
+  var bgmOn = true;
+  var bgmWanted = false;     // the game is in a state that wants music
+  var bgmDucked = false;
+  var bgmFadeTimer = null;
+
+  function bgmTarget() { return bgmDucked ? BGM_DUCK : BGM_VOL; }
+
+  function bgmStopFade() {
+    if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+  }
+
+  function bgmFadeTo(target, onDone) {
+    if (!bgmEl) return;
+    bgmStopFade();
+    if (Math.abs(bgmEl.volume - target) < 0.002) {
+      try { bgmEl.volume = target; } catch (e) {}
+      if (onDone) onDone();
+      return;
+    }
+    bgmFadeTimer = setInterval(function () {
+      if (!bgmEl) { bgmStopFade(); return; }
+      var v = bgmEl.volume;
+      var next = v < target ? Math.min(target, v + BGM_FADE_STEP) : Math.max(target, v - BGM_FADE_STEP);
+      try { bgmEl.volume = next; } catch (e) {}
+      if (next === target) {
+        bgmStopFade();
+        if (onDone) onDone();
+      }
+    }, BGM_TICK);
+  }
+
+  function bgmPlay() {
+    if (!bgmEl || !bgmOn) return;
+    bgmWanted = true;
+    if (bgmEl.paused) {
+      try { bgmEl.volume = 0; } catch (e) {}
+      var p = bgmEl.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    bgmFadeTo(bgmTarget());
+  }
+
+  function initBgm(el, on) {
+    bgmEl = el || document.getElementById('bgm');
+    if (!bgmEl) return;
+    bgmEl.loop = true;
+    bgmOn = on !== false;
+    try { bgmEl.volume = 0; } catch (e) {}
+    // safety: keep looping even if the loop attribute is ignored
+    bgmEl.addEventListener('ended', function () {
+      if (!bgmOn || !bgmWanted) return;
+      try { bgmEl.currentTime = 0; } catch (e) {}
+      var p = bgmEl.play();
+      if (p && p.catch) p.catch(function () {});
+    });
+  }
+
+  function setBgmOn(on) {
+    bgmOn = !!on;
+    if (!bgmEl) return;
+    if (bgmOn) {
+      bgmWanted = true;
+      if (bgmEl.paused) {
+        var p = bgmEl.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+      bgmFadeTo(bgmTarget());
+    } else {
+      bgmWanted = false;
+      bgmFadeTo(0, function () { try { bgmEl.pause(); } catch (e) {} });
+    }
+  }
+
+  function bgmGameStart() {
+    bgmDucked = false;
+    if (bgmOn) bgmPlay();
+  }
+
+  function bgmGameOver() {
+    bgmDucked = true;
+    if (bgmEl && !bgmEl.paused) bgmFadeTo(BGM_DUCK);
+  }
+
+  function bgmPause() {
+    if (!bgmEl) return;
+    bgmStopFade();
+    if (!bgmEl.paused) { try { bgmEl.pause(); } catch (e) {} }
+  }
+
+  function bgmResume() {
+    if (!bgmEl || !bgmOn || !bgmWanted) return;
+    if (bgmEl.paused) {
+      var p = bgmEl.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    bgmFadeTo(bgmTarget());
+  }
+
+  function bgmState() {
+    if (!bgmEl) return { ok: false };
+    return {
+      ok: true, on: bgmOn, wanted: bgmWanted, ducked: bgmDucked,
+      paused: bgmEl.paused, volume: +bgmEl.volume.toFixed(3), target: bgmTarget(),
+      currentTime: +bgmEl.currentTime.toFixed(2),
+      duration: isFinite(bgmEl.duration) ? +bgmEl.duration.toFixed(2) : null,
+      readyState: bgmEl.readyState, loop: bgmEl.loop,
+      src: bgmEl.currentSrc || bgmEl.src,
+      error: bgmEl.error ? bgmEl.error.code : null
+    };
+  }
+
   window.MochiAudio = {
     unlock: unlock,
     setMuted: setMuted,
@@ -177,6 +294,13 @@
     merge: merge,
     unlockCat: unlockCat,
     grand: grand,
-    gameover: gameover
+    gameover: gameover,
+    initBgm: initBgm,
+    setBgmOn: setBgmOn,
+    bgmGameStart: bgmGameStart,
+    bgmGameOver: bgmGameOver,
+    bgmPause: bgmPause,
+    bgmResume: bgmResume,
+    bgmState: bgmState
   };
 })();

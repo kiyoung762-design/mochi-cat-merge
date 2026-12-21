@@ -47,6 +47,9 @@
           <button type="button" class="lang-btn" data-lang="en">EN</button>
           <button type="button" class="lang-btn" data-lang="ja">JA</button>
         </div>
+        <button type="button" id="bgmBtn" class="icon-btn bgm-btn" aria-pressed="true" aria-label="배경음악 끄기" title="배경음악 끄기">
+          <span id="bgmIcon" aria-hidden="true">🎵</span>
+        </button>
         <button type="button" id="muteBtn" class="icon-btn" aria-pressed="false" aria-label="소리 끄기" title="소리 끄기">
           <span id="muteIcon" aria-hidden="true">🔊</span>
         </button>
@@ -138,5 +141,6 @@
 
     <noscript><div class="noscript">JavaScript를 켜야 「모찌 캣 머지」를 즐길 수 있어요.</div></noscript>
   </div>
+  <audio id="bgm" src="assets/bgm-bakery.mp3" loop preload="auto" playsinline aria-hidden="true"></audio>
 </body>
 </html>

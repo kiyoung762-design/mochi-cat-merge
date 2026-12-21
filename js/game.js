@@ -22,6 +22,7 @@
   var COMBO_WINDOW = 1.25;
   var LS_BEST = 'mochi.best';
   var LS_MUTED = 'mochi.muted';
+  var LS_BGM = 'mochi.bgm';
   var LS_LANG = 'mochi.lang';
   var FONT = '"Jua", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans KR", "Malgun Gothic", sans-serif';
   var TAU = Math.PI * 2;
@@ -71,6 +72,7 @@
 
   var lang = 'ko';
   var muted = false;
+  var bgmOn = true;
   var best = 0;
 
   var score = 0, maxLevel = 0, combo = 0, comboTimer = 0, lastMergeAt = -99;
@@ -123,6 +125,7 @@
     }
     refreshDexTitles();
     refreshMuteBtn();
+    refreshBgmBtn();
     if (els.goMaxName && maxLevel > 0) els.goMaxName.textContent = catName(maxLevel);
     updateHud();
   }
@@ -134,6 +137,15 @@
     els.muteBtn.setAttribute('aria-label', label);
     els.muteBtn.setAttribute('title', label);
     els.muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  }
+
+  function refreshBgmBtn() {
+    if (!els.bgmBtn) return;
+    if (els.bgmIcon) els.bgmIcon.textContent = '🎵';
+    var label = bgmOn ? tr('bgmOff') : tr('bgmOn');
+    els.bgmBtn.setAttribute('aria-label', label);
+    els.bgmBtn.setAttribute('title', label);
+    els.bgmBtn.setAttribute('aria-pressed', bgmOn ? 'true' : 'false');
   }
 
   function refreshDexTitles() {
@@ -312,6 +324,7 @@
   function startGame() {
     if (!spritesReady) return;
     if (Snd) Snd.unlock();
+    if (Snd) Snd.bgmGameStart();
     pendingDrops = [];
     removeAllCats();
     particles = [];
@@ -444,6 +457,7 @@
     els.overModal.classList.add('show');
     els.overModal.setAttribute('aria-hidden', 'false');
     if (Snd) Snd.gameover();
+    if (Snd) Snd.bgmGameOver();
     vibrate([40, 60, 40]);
     updateHud();
   }
@@ -1529,6 +1543,8 @@
     els.againBtn = document.getElementById('againBtn');
     els.muteBtn = document.getElementById('muteBtn');
     els.muteIcon = document.getElementById('muteIcon');
+    els.bgmBtn = document.getElementById('bgmBtn');
+    els.bgmIcon = document.getElementById('bgmIcon');
   }
 
   function buildDex() {
@@ -1591,6 +1607,22 @@
       refreshMuteBtn();
     });
 
+    if (els.bgmBtn) {
+      els.bgmBtn.addEventListener('click', function () {
+        bgmOn = !bgmOn;
+        lsSet(LS_BGM, bgmOn ? '1' : '0');
+        if (Snd) { Snd.unlock(); Snd.setBgmOn(bgmOn); }
+        refreshBgmBtn();
+      });
+    }
+
+    // pause the BGM while the tab is hidden, resume when we come back
+    document.addEventListener('visibilitychange', function () {
+      if (!Snd) return;
+      if (document.hidden) { if (Snd.bgmPause) Snd.bgmPause(); }
+      else { if (Snd.bgmResume) Snd.bgmResume(); }
+    });
+
     var lbs = document.querySelectorAll('.lang-btn');
     for (var i = 0; i < lbs.length; i++) {
       lbs[i].addEventListener('click', function () {
@@ -1617,7 +1649,9 @@
     muted = lsGet(LS_MUTED, '0') === '1';
     var b = parseInt(lsGet(LS_BEST, '0'), 10);
     best = isFinite(b) && b > 0 ? b : 0;
+    bgmOn = lsGet(LS_BGM, '1') !== '0';
     if (Snd) Snd.setMuted(muted);
+    if (Snd && Snd.initBgm) Snd.initBgm(document.getElementById('bgm'), bgmOn);
 
     buildDex();
     resize();
@@ -1649,7 +1683,8 @@
           dangerTimer: +dangerTimer.toFixed(2), dangerActive: dangerActive,
           currentLevel: currentLevel, nextLevel: nextLevel,
           discovered: Array.from(discovered),
-          spritesReady: spritesReady, lang: lang, muted: muted,
+          spritesReady: spritesReady, lang: lang, muted: muted, bgmOn: bgmOn,
+          bgm: (Snd && Snd.bgmState) ? Snd.bgmState() : null,
           cats: cats.filter(function (c) { return !c.consumed; }).map(function (c) {
             return { level: c.level, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr) };
           }),

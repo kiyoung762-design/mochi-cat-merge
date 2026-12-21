@@ -25,6 +25,8 @@
       grand: '그랜드 왕모찌 탄생!!',
       soundOn: '소리 켜기',
       soundOff: '소리 끄기',
+      bgmOn: '배경음악 켜기',
+      bgmOff: '배경음악 끄기',
       langName: '한국어',
       comboWord: '콤보',
       cats: [
@@ -54,6 +56,8 @@
       grand: 'GRAND KING MOCHI IS BORN!!',
       soundOn: 'Unmute',
       soundOff: 'Mute',
+      bgmOn: 'Turn music on',
+      bgmOff: 'Turn music off',
       langName: 'English',
       comboWord: 'COMBO',
       cats: [
@@ -83,6 +87,8 @@
       grand: 'グランド王もち誕生!!',
       soundOn: '音を出す',
       soundOff: 'ミュート',
+      bgmOn: 'BGMをオン',
+      bgmOff: 'BGMをオフ',
       langName: '日本語',
       comboWord: 'コンボ',
       cats: [
