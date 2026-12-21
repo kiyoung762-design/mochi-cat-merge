@@ -1,0 +1,182 @@
+/* Mochi Cat Merge — Web Audio synthesized SFX (no audio files) © DAONSOFT */
+(function () {
+  'use strict';
+
+  var ctx = null;
+  var master = null;
+  var noiseBuf = null;
+  var muted = false;
+  var lastLand = 0;
+
+  var MASTER_VOL = 0.5;
+  var SCALE = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5, 1174.66, 1318.51, 1396.91, 1567.98, 1760.0, 1975.53];
+
+  function ensure() {
+    if (ctx) return true;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : MASTER_VOL;
+    master.connect(ctx.destination);
+    var len = Math.floor(ctx.sampleRate * 0.4);
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var d = noiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return true;
+  }
+
+  function ready() {
+    return ensure() && ctx && ctx.state === 'running';
+  }
+
+  function unlock() {
+    if (!ensure()) return;
+    if (ctx.state === 'suspended') {
+      var p = ctx.resume();
+      if (p && p.catch) p.catch(function () {});
+    }
+  }
+
+  function setMuted(m) {
+    muted = !!m;
+    if (master && ctx) {
+      try { master.gain.setTargetAtTime(muted ? 0 : MASTER_VOL, ctx.currentTime, 0.02); }
+      catch (e) { master.gain.value = muted ? 0 : MASTER_VOL; }
+    }
+  }
+
+  function tone(type, f0, f1, t0, dur, peak) {
+    var o = ctx.createOscillator();
+    var g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.007);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0 + dur + 0.04);
+  }
+
+  function bell(freq, t0, dur, peak, bright) {
+    var b = bright == null ? 1 : bright;
+    // warm marimba / music-box fundamental
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.04);
+    // octave shimmer
+    var o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o2.type = 'sine'; o2.frequency.setValueAtTime(freq * 2, t0);
+    g2.gain.setValueAtTime(0.0001, t0);
+    g2.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.28), t0 + 0.004);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.5);
+    o2.connect(g2); g2.connect(master); o2.start(t0); o2.stop(t0 + dur * 0.5 + 0.04);
+    // mallet attack partial
+    if (b > 0) {
+      var o3 = ctx.createOscillator(), g3 = ctx.createGain();
+      o3.type = 'triangle'; o3.frequency.setValueAtTime(freq * 4, t0);
+      g3.gain.setValueAtTime(0.0001, t0);
+      g3.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.12 * b), t0 + 0.002);
+      g3.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.16);
+      o3.connect(g3); g3.connect(master); o3.start(t0); o3.stop(t0 + dur * 0.2 + 0.03);
+    }
+  }
+
+  function noise(t0, dur, peak, cutoff) {
+    if (!noiseBuf) return;
+    var s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    var f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff || 900;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(master);
+    s.start(t0); s.stop(t0 + dur + 0.05);
+  }
+
+  function pop() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    tone('sine', 520, 210, t, 0.11, 0.24);
+    tone('triangle', 1040, 640, t, 0.045, 0.07);
+  }
+
+  function land(strength) {
+    if (!ready()) return;
+    var ms = performance.now();
+    if (ms - lastLand < 55) return;
+    lastLand = ms;
+    var s = Math.max(0.2, Math.min(1, strength || 0.4));
+    var t = ctx.currentTime + 0.004;
+    tone('sine', 148, 66, t, 0.11, 0.07 + 0.10 * s);
+    noise(t, 0.045, 0.035 + 0.05 * s, 420);
+  }
+
+  function merge(combo, level) {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    var idx = Math.max(0, Math.min(SCALE.length - 1, combo - 1));
+    var f = SCALE[idx];
+    // higher-level merges get a richer, slightly louder chime
+    var boost = level >= 9 ? 1.25 : (level >= 6 ? 1.1 : 1);
+    bell(f, t, 0.46 * (level >= 8 ? 1.3 : 1), 0.26 * boost, level >= 7 ? 1.2 : 0.9);
+    if (combo > 1) bell(f * 2, t + 0.045, 0.30, 0.085, 0.7);
+    if (level >= 9) {
+      bell(f * 1.5, t + 0.085, 0.34, 0.11, 0.8);
+      bell(f * 2, t + 0.14, 0.36, 0.09, 0.8);
+    }
+  }
+
+  function unlockCat() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    bell(1046.5, t, 0.26, 0.13, 0.8);
+    bell(1318.51, t + 0.085, 0.32, 0.13, 0.8);
+  }
+
+  function grand() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    var arp = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+    for (var i = 0; i < arp.length; i++) bell(arp[i], t + i * 0.085, 0.65, 0.24, 1.1);
+    var chord = [523.25, 659.25, 783.99, 1046.5];
+    for (var j = 0; j < chord.length; j++) bell(chord[j], t + 0.66, 1.1, 0.14, 0.6);
+    // sparkle dust
+    for (var k = 0; k < 8; k++) {
+      bell(1568 + Math.random() * 1400, t + 0.7 + Math.random() * 0.55, 0.22, 0.05, 0.5);
+    }
+  }
+
+  function gameover() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    var notes = [783.99, 698.46, 659.25, 587.33, 523.25, 392.0];
+    for (var i = 0; i < notes.length; i++) {
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(notes[i], t + i * 0.16);
+      if (i === notes.length - 1) o.frequency.exponentialRampToValueAtTime(notes[i] * 0.72, t + i * 0.16 + 0.5);
+      g.gain.setValueAtTime(0.0001, t + i * 0.16);
+      g.gain.exponentialRampToValueAtTime(0.2, t + i * 0.16 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + (i === notes.length - 1 ? 0.62 : 0.34));
+      o.connect(g); g.connect(master);
+      o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.7);
+      bell(notes[i] * 2, t + i * 0.16, 0.2, 0.04, 0.5);
+    }
+  }
+
+  window.MochiAudio = {
+    unlock: unlock,
+    setMuted: setMuted,
+    pop: pop,
+    land: land,
+    merge: merge,
+    unlockCat: unlockCat,
+    grand: grand,
+    gameover: gameover
+  };
+})();

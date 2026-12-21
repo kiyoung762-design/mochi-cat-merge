@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <title>모찌 캣 머지 — 떡고양이 합치기 퍼즐 | DAONSOFT</title>
+  <meta name="description" content="모찌 캣 머지(Mochi Cat Merge) — 11단계 떡고양이를 합쳐 그랜드 왕모찌를 만드는 쫀득한 물리 퍼즐 게임. 100% 무료, 광고 0, 가입 0. © DAONSOFT">
+  <meta name="theme-color" content="#f4dfc0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="모찌 캣 머지">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DAONSOFT">
+  <meta property="og:title" content="🐱 모찌 캣 머지 — MOCHI CAT MERGE">
+  <meta property="og:description" content="떡고양이를 합쳐 그랜드 왕모찌를 만들어요! 11단계 쫀득한 물리 퍼즐 · 100% 무료 · 광고 0 · 가입 0">
+  <meta property="og:url" content="https://kiyoung762-design.github.io/mochi-cat-merge/">
+  <meta property="og:image" content="https://kiyoung762-design.github.io/mochi-cat-merge/assets/og-mochi.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="🐱 모찌 캣 머지 — MOCHI CAT MERGE">
+  <meta name="twitter:description" content="떡고양이를 합쳐 그랜드 왕모찌를 만들어요! 11단계 쫀득한 물리 퍼즐">
+  <meta name="twitter:image" content="https://kiyoung762-design.github.io/mochi-cat-merge/assets/og-mochi.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preload" as="image" href="assets/bg-bakery.jpg">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/matter.min.js" defer></script>
+  <script src="js/i18n.js" defer></script>
+  <script src="js/audio.js" defer></script>
+  <script src="js/game.js" defer></script>
+</head>
+<body>
+  <div class="app title-mode" id="app">
+
+    <!-- 상단 바 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge"><img src="assets/cat-11.png" alt=""></span>
+        <span class="brand-name">MOCHI CAT MERGE</span>
+      </div>
+      <div class="top-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="ko">KO</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="ja">JA</button>
+        </div>
+        <button type="button" id="muteBtn" class="icon-btn" aria-pressed="false" aria-label="소리 끄기" title="소리 끄기">
+          <span id="muteIcon" aria-hidden="true">🔊</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 점수 · 다음 고양이 -->
+    <div class="hud">
+      <div class="score-card">
+        <div class="score-main">
+          <span class="hud-label" data-i18n="score">점수</span>
+          <strong id="score" class="score-num">0</strong>
+        </div>
+        <div class="best-line">
+          <span class="best-chip"><span class="best-star" aria-hidden="true">★</span> <span data-i18n="best">최고</span> <b id="best">0</b></span>
+        </div>
+      </div>
+      <div class="next-card">
+        <div class="next-text">
+          <span class="hud-label" data-i18n="next">다음</span>
+          <span class="next-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="next-orb">
+          <img id="nextImg" src="assets/cat-01.png" alt="">
+        </div>
+      </div>
+    </div>
+
+    <!-- 게임 무대 -->
+    <main class="stage" id="stage">
+      <canvas id="game" aria-label="Mochi Cat Merge game board"></canvas>
+      <div class="hint" id="hint" data-i18n="hint">화면을 눌러 떨어뜨릴 위치를 정하세요</div>
+      <div class="grand-banner" id="grandBanner" aria-live="polite"><span>그랜드 왕모찌 탄생!!</span></div>
+    </main>
+
+    <!-- 진화 도감 미니 바 -->
+    <section class="dex" aria-label="Evolution dex">
+      <div class="dex-head">
+        <span class="dex-title" data-i18n="dex">진화 도감</span>
+        <span class="dex-progress"><b id="dexCount">0</b> / 11</span>
+      </div>
+      <div class="dex-strip" id="dexStrip"></div>
+    </section>
+
+    <footer class="footer">
+      <span data-i18n="free">100% 무료 · 광고 0 · 가입 0</span>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <span>© DAONSOFT</span>
+    </footer>
+
+    <!-- 타이틀 오버레이 -->
+    <div class="overlay title-overlay" id="titleOverlay" aria-hidden="false">
+      <div class="logo-block">
+        <div class="logo-kicker">
+          <img src="assets/cat-11.png" alt="" aria-hidden="true">
+          <span data-i18n="subtitle">모찌 캣 머지</span>
+        </div>
+        <h1 class="logo">
+          <span class="logo-line l1" data-i18n="title1">MOCHI CAT</span>
+          <span class="logo-line l2" data-i18n="title2">MERGE</span>
+        </h1>
+        <p class="tagline" data-i18n="tagline">떡고양이를 합쳐 그랜드 왕모찌를 만들어요!</p>
+      </div>
+      <button type="button" id="startBtn" class="btn-start" disabled data-i18n="loading">준비 중...</button>
+    </div>
+
+    <!-- 게임 오버 모달 -->
+    <div class="overlay modal-overlay" id="overModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="goTitle">
+      <div class="modal-card">
+        <div class="modal-cat-wrap">
+          <img id="goMaxImg" src="assets/cat-01.png" alt="">
+          <span class="modal-cat-name" id="goMaxName">-</span>
+        </div>
+        <h2 class="modal-title" id="goTitle" data-i18n="gameover">게임 오버</h2>
+        <div class="record-badge" id="newRecord" style="display:none" data-i18n="newRecord">신기록!</div>
+        <div class="go-stats">
+          <div class="go-stat">
+            <span data-i18n="score">점수</span>
+            <b id="goScore">0</b>
+          </div>
+          <div class="go-stat">
+            <span data-i18n="best">최고</span>
+            <b id="goBest">0</b>
+          </div>
+        </div>
+        <button type="button" id="againBtn" class="btn-start" data-i18n="again">다시 하기</button>
+      </div>
+    </div>
+
+    <noscript><div class="noscript">JavaScript를 켜야 「모찌 캣 머지」를 즐길 수 있어요.</div></noscript>
+  </div>
+</body>
+</html>

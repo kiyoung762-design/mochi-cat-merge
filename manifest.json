@@ -1,0 +1,15 @@
+{
+  "name": "모찌 캣 머지 — Mochi Cat Merge",
+  "short_name": "모찌 캣 머지",
+  "description": "11단계 떡고양이를 합쳐 그랜드 왕모찌를 만드는 쫀득한 물리 퍼즐 게임",
+  "lang": "ko",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4dfc0",
+  "theme_color": "#f4dfc0",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
