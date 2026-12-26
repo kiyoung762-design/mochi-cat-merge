@@ -27,12 +27,12 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261226e">
+  <link rel="stylesheet" href="styles.css?v=20261226f">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20261226e" defer></script>
-  <script src="js/audio.js?v=20261226e" defer></script>
-  <script src="js/ads.js?v=20261226e" defer></script>
-  <script src="js/game.js?v=20261226e" defer></script>
+  <script src="js/i18n.js?v=20261226f" defer></script>
+  <script src="js/audio.js?v=20261226f" defer></script>
+  <script src="js/ads.js?v=20261226f" defer></script>
+  <script src="js/game.js?v=20261226f" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -100,6 +100,7 @@
       <canvas id="game" aria-label="Mochi Cat Merge game board"></canvas>
       <div class="hint" id="hint" data-i18n="hint">화면을 눌러 떨어뜨릴 위치를 정하세요</div>
       <div class="grand-banner" id="grandBanner" aria-live="polite"><span>그랜드 왕모찌 탄생!!</span></div>
+      <div class="fever-badge" id="feverBadge" aria-hidden="true"><span data-i18n="feverBadge">✨ FEVER ×2!</span> <b id="feverTime">15</b>s</div>
     </main>
 
     <!-- 스테이지 업 축하 배너 (10,000점 돌파 순간) -->
@@ -107,6 +108,7 @@
       <span class="stage-banner-kicker" id="stageBannerKicker">STAGE 2!</span>
       <span class="stage-banner-name" id="stageBannerName">노을 디저트 카페</span>
       <span class="stage-banner-theme" id="stageBannerTheme" aria-live="polite"></span>
+      <span class="stage-banner-guide" id="stageBannerGuide" aria-live="polite"></span>
       <span class="stage-banner-unlock" id="stageBannerUnlock" aria-live="polite"></span>
     </div>
 
@@ -129,6 +131,12 @@
       <span class="foot-sep" aria-hidden="true">·</span>
       <span>© DAONSOFT</span>
     </footer>
+
+    <!-- 하단 한 줄 배너 광고 슬롯 (게임·도감을 가리지 않는 최하단 자리 · ads.js BANNER_AD_MODE: preview/admob/off) -->
+    <div class="ad-banner-slot" id="ad-banner-slot" data-mode="preview" role="complementary" aria-label="Ad banner slot">
+      <span class="ad-banner-tag" data-i18n="adBannerTag">AD</span>
+      <span class="ad-banner-note" data-i18n="adBannerSlot">광고 배너 영역 (AdMob 연동 예정)</span>
+    </div>
 
     <!-- 타이틀 오버레이 · 대표 모찌 캣 키비주얼 표지 -->
     <div class="overlay title-overlay" id="titleOverlay" aria-hidden="false">

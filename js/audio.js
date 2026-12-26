@@ -218,6 +218,48 @@
     bell(2093.0, t + 0.13, 0.3, 0.07, 0.8);
   }
 
+  /* 🧲 자석 모찌 — 찌잉~ 끌리는 자기장 + 톡 붙는 핑 */
+  function magnet() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    tone('sine', 170, 430, t, 0.3, 0.16);
+    tone('triangle', 340, 620, t + 0.05, 0.24, 0.07);
+    bell(1318.51, t + 0.2, 0.32, 0.13, 1.0);
+    bell(1760.0, t + 0.27, 0.3, 0.09, 0.9);
+    noise(t, 0.16, 0.03, 3200);
+  }
+
+  /* 🔨 뿅망치 — 콩! 말랑 한 방 + 별 종 */
+  function bonk() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    tone('sine', 480, 160, t, 0.13, 0.28);
+    tone('triangle', 980, 520, t, 0.06, 0.1);
+    noise(t, 0.05, 0.08, 2200);
+    bell(1567.98, t + 0.07, 0.34, 0.12, 1.1);
+    bell(2093.0, t + 0.14, 0.3, 0.08, 0.9);
+  }
+
+  /* ✨ 피버 별 — 반짝반짝 솟아오르는 황금 아르페지오 */
+  function fever() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.006;
+    var notes = [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32, 3135.96];
+    for (var i = 0; i < notes.length; i++) bell(notes[i], t + i * 0.06, 0.6, 0.18, 1.2);
+    for (var k = 0; k < 5; k++) bell(1568 + Math.random() * 1400, t + 0.42 + Math.random() * 0.45, 0.26, 0.05, 0.6);
+    tone('sine', 392, 784, t, 0.4, 0.07);
+  }
+
+  /* ❄️ 쿨 젤리 — 사르르 차가운 눈꽃 차임 */
+  function chill() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.006;
+    var notes = [2093.0, 2637.02, 1975.53, 2349.32, 1567.98];
+    for (var i = 0; i < notes.length; i++) bell(notes[i], t + i * 0.07, 0.5, 0.09, 0.7);
+    noise(t, 0.4, 0.03, 5200);
+    tone('sine', 660, 330, t, 0.45, 0.06);
+  }
+
   function gameover() {
     if (!ready()) return;
     var t = ctx.currentTime + 0.01;
@@ -367,6 +409,10 @@
     rainbow: rainbow,
     bombFuse: bombFuse,
     boom: boom,
+    magnet: magnet,
+    bonk: bonk,
+    fever: fever,
+    chill: chill,
     gameover: gameover,
     initBgm: initBgm,
     setBgmOn: setBgmOn,

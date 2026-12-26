@@ -104,18 +104,37 @@
   var DEVICE_SHAKE_GAP_MS = 60;        // 샘플 최소 간격 (ms)
   var DEVICE_SHAKE_COOLDOWN = 1.6;     // 초 — 오작동 방지 쿨타임
 
-  /* ---------------- SPECIAL MOCHI — 🌈 Rainbow Joker · 💣 Jelly Bomb ---------------- */
-  var SPECIAL_NONE = 0, SPECIAL_RAINBOW = 1, SPECIAL_BOMB = 2;
-  var SPECIAL_KINDS = { 1: 'rainbow', 2: 'bomb' };
-  // 스페셜 몸통 크기 (LEVEL_R 인덱스) — 조커는 Lv5, 폭탄은 Lv4 크기
-  var SPECIAL_SIZE = { 1: 5, 2: 4 };
-  // STAGE 구간(5·10·15·20)마다 등장 확률 / 폭발 반경 / 제거 수 / 보너스 배율이 조금씩 성장
+  /* ---------------- SPECIAL MOCHI — 6종: 🌈 조커 · 💣 폭탄 · 🧲 자석 · ✨ 피버 별 · 🔨 뿅망치 · ❄️ 쿨 젤리 ---------------- */
+  var SPECIAL_NONE = 0, SPECIAL_RAINBOW = 1, SPECIAL_BOMB = 2, SPECIAL_MAGNET = 3, SPECIAL_STAR = 4, SPECIAL_HAMMER = 5, SPECIAL_ICE = 6;
+  var SPECIAL_COUNT = 6;
+  var SPECIAL_KINDS = { 1: 'rainbow', 2: 'bomb', 3: 'magnet', 4: 'star', 5: 'hammer', 6: 'ice' };
+  var SPECIAL_KIND_TO_ID = { rainbow: 1, joker: 1, bomb: 2, jelly: 2, magnet: 3, star: 4, fever: 4, hammer: 5, bonk: 5, ice: 6, cool: 6 };
+  var SPECIAL_SPRITE_SRC = {
+    1: 'assets/mochi-rainbow.png', 2: 'assets/mochi-bomb.png', 3: 'assets/mochi-magnet.png',
+    4: 'assets/mochi-star.png', 5: 'assets/mochi-hammer.png', 6: 'assets/mochi-ice.png'
+  };
+  // 스페셜 몸통 크기 (LEVEL_R 인덱스) — 조커 Lv5, 폭탄 Lv4, 자석 Lv5, 별 Lv4, 뿅망치 Lv5, 쿨 젤리 Lv5 크기
+  var SPECIAL_SIZE = { 1: 5, 2: 4, 3: 5, 4: 4, 5: 5, 6: 5 };
+  // 등장 해금 단계: 🌈 S2 · 💣 S3 · 🧲 S4 · ✨ S5 · 🔨 S6 · ❄️ S7
+  var SPECIAL_UNLOCK_STAGE = { 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7 };
+  // STAGE 구간(5·10·15·20)마다 등장 확률 / 효과 반경 / 보너스 배율이 조금씩 성장
+  // 스페셜 총합 확률: S3 8% → S4 11% → S5 11.9% → S6 14.8% → S7 17.8% → S10+ 18%
   var SPECIAL_TIERS = [5, 10, 15, 20];
   var SPECIAL_CFG = {
-    rainbowChance: [0.04, 0.05, 0.06, 0.07, 0.08],   // STAGE 2부터
-    bombChance:    [0.035, 0.042, 0.05, 0.058, 0.065], // STAGE 3부터
+    rainbowChance: [0.040, 0.032, 0.030, 0.030, 0.030],   // STAGE 2부터
+    bombChance:    [0.040, 0.031, 0.030, 0.030, 0.030],   // STAGE 3부터
+    magnetChance:  [0.030, 0.028, 0.030, 0.030, 0.030],   // STAGE 4부터
+    starChance:    [0.026, 0.028, 0.030, 0.030, 0.030],   // STAGE 5부터
+    hammerChance:  [0.028, 0.029, 0.030, 0.030, 0.030],   // STAGE 6부터
+    iceChance:     [0.028, 0.030, 0.030, 0.030, 0.030],   // STAGE 7부터
     bombRadius:    [52, 60, 68, 76, 84],              // design px × geo.scale
     bombMaxRemove: [4, 4, 5, 5, 6],
+    magnetRadius:  [116, 130, 144, 158, 172],         // design px × geo.scale
+    magnetMaxPairs:[2, 3, 3, 4, 4],
+    hammerJump: 2,                                    // 🔨 뿅망치 +2단계 점프 진화
+    feverDuration: 15,                                // ✨ 피버 별 — 15초 합체 점수 ×2
+    chillDuration: 8,                                 // ❄️ 쿨 젤리 — 8초 탄성 0 정돈
+    chillScale: 0.92,                                 // 8% 압축
     bonusMult:     [1, 1.25, 1.5, 1.75, 2]
   };
   var BOMB_FUSE_TIME = 0.8;         // 0.8초 통통 흔들 → 펑!!
@@ -124,9 +143,16 @@
     jokerDuo: 300,                  // 조커 + 조커
     kingTouch: 450,                 // 조커가 Lv10(대왕 모찌)을 만나 Lv11로 진화
     grandTouch: 150,                // 조커가 Lv11(그랜드)에 닿으면
-    jokerEvolve: 25                 // Lv1~9 진화 합체 추가 보너스
+    jokerEvolve: 25,                // Lv1~9 진화 합체 추가 보너스
+    magnetPair: 35,                 // 🧲 짝꿍 한 쌍 끌어당김 보너스
+    hammerEvolve: 45,               // 🔨 뿅망치 +2 점프 진화 보너스
+    hammerBig: 420,                 // 🔨 Lv10/Lv11 대왕 보너스
+    feverStar: 60,                  // ✨ 피버 발동 보너스
+    iceCool: 40                     // ❄️ 쿨 젤리 발동 보너스
   };
+  var FEVER_MULT = 2;               // ✨ 피버 중 합체 점수 배율
   var BOMB_PROTECT_BONUS = [260, 400]; // 폭발 반경 안 Lv10 / Lv11 대왕 모찌 — 보호 + 큰 점수
+  var SHAKE_DANGER_PAUSE = 2.2;     // 🐾 흔들기 직후 위험 타이머 정지 시간(초)
 
   /* ---------------- ANIMAL THEMES — 2 STAGE마다 다른 동물 세트 ---------------- */
   // 새 동물 세트 추가법:
@@ -184,7 +210,7 @@
   var floaters = [];
   var SPRITE_SETS = {};          // themeId → [Image × 11]
   var themeQueues = {}, themeReady = {};
-  var SPECIAL_SPRITES = {};      // SPECIAL_RAINBOW / SPECIAL_BOMB → Image
+  var SPECIAL_SPRITES = {};      // SPECIAL_RAINBOW … SPECIAL_ICE → Image
   var currentTheme = 'cat';
   var spritesReady = false;
 
@@ -212,8 +238,15 @@
   var discovered = new Set();
   var currentPick = { level: 1, special: SPECIAL_NONE };
   var nextPick = { level: 2, special: SPECIAL_NONE };
-  var forcedSpawn = 0;           // ?spawn=rainbow|bomb (디버그 전용 · UI 미노출)
-  var specialStats = { spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0 };
+  var forcedSpawn = 0;           // ?spawn=rainbow|bomb|magnet|star|hammer|ice (디버그 전용 · UI 미노출)
+  var specialStats = {
+    spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0,
+    magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, chillTriggers: 0
+  };
+  var feverUntil = 0, feverCount = 0, feverBadgeShown = false, feverBadgeSec = -1;
+  var chillUntil = 0, chillCount = 0, feverDustAcc = 0;
+  var shakeDangerFreeUntil = 0;
+  var magnetLocks = [];          // 🧲 끌어당기는 짝꿍 쌍 — 0.7초 동안 서로 계속 잡아당겨 연쇄 합체까지 이어준다
   var heldAppearT = 0;
   var cooldown = 0;
   var dragging = false, pointerId = null;
@@ -239,9 +272,19 @@
     var arr = d[key] || (I18N.ko && I18N.ko[key]) || d.cats || [];
     return arr[level - 1] || '';
   }
+  function guideEnabled() { return activeStage() <= 2; }
+
   function specialName(kind) {
-    return tr(kind === SPECIAL_RAINBOW ? 'rainbowName' : 'bombName');
+    return tr((SPECIAL_KINDS[kind] || 'rainbow') + 'Name');
   }
+  function specialIdFromKind(kind) {
+    if (typeof kind === 'number' && SPECIAL_KINDS[kind]) return kind;
+    var k = String(kind == null ? '' : kind).toLowerCase();
+    return SPECIAL_KIND_TO_ID[k] || SPECIAL_NONE;
+  }
+  function feverActive() { return feverUntil > time; }
+  function feverMult() { return feverActive() ? FEVER_MULT : 1; }
+  function chillActive() { return chillUntil > time; }
   function stageName(n) {
     var d = I18N[lang] || I18N.ko || {};
     var arr = d.stageNames || (I18N.ko && I18N.ko.stageNames) || [];
@@ -270,8 +313,7 @@
       var m = /[?&]spawn=([a-z]+)/i.exec(window.location.search || '');
       if (m) {
         var v = m[1].toLowerCase();
-        if (v === 'rainbow' || v === 'joker') return SPECIAL_RAINBOW;
-        if (v === 'bomb' || v === 'jelly') return SPECIAL_BOMB;
+        return SPECIAL_KIND_TO_ID[v] || SPECIAL_NONE;
       }
     } catch (e) {}
     return 0;
@@ -303,7 +345,7 @@
   function pickSrc(pick) {
     if (pick.special) {
       var sp = SPECIAL_SPRITES[pick.special];
-      return sp && sp.src ? sp.src : (pick.special === SPECIAL_RAINBOW ? 'assets/mochi-rainbow.png' : 'assets/mochi-bomb.png');
+      return sp && sp.src ? sp.src : (SPECIAL_SPRITE_SRC[pick.special] || SPECIAL_SPRITE_SRC[1]);
     }
     return spriteSrcFor(currentTheme, pick.level);
   }
@@ -323,14 +365,26 @@
   function specialConfig(s) {
     s = clamp(s, 1, STAGE_COUNT);
     var t = specialTier(s);
-    return {
+    var c = {
       tier: t,
-      rainbowChance: s >= 2 ? SPECIAL_CFG.rainbowChance[t] : 0,
-      bombChance: s >= 3 ? SPECIAL_CFG.bombChance[t] : 0,
+      rainbowChance: s >= SPECIAL_UNLOCK_STAGE[1] ? SPECIAL_CFG.rainbowChance[t] : 0,
+      bombChance: s >= SPECIAL_UNLOCK_STAGE[2] ? SPECIAL_CFG.bombChance[t] : 0,
+      magnetChance: s >= SPECIAL_UNLOCK_STAGE[3] ? SPECIAL_CFG.magnetChance[t] : 0,
+      starChance: s >= SPECIAL_UNLOCK_STAGE[4] ? SPECIAL_CFG.starChance[t] : 0,
+      hammerChance: s >= SPECIAL_UNLOCK_STAGE[5] ? SPECIAL_CFG.hammerChance[t] : 0,
+      iceChance: s >= SPECIAL_UNLOCK_STAGE[6] ? SPECIAL_CFG.iceChance[t] : 0,
       bombRadius: SPECIAL_CFG.bombRadius[t],
       bombMaxRemove: SPECIAL_CFG.bombMaxRemove[t],
+      magnetRadius: SPECIAL_CFG.magnetRadius[t],
+      magnetMaxPairs: SPECIAL_CFG.magnetMaxPairs[t],
+      hammerJump: SPECIAL_CFG.hammerJump,
+      feverDuration: SPECIAL_CFG.feverDuration,
+      chillDuration: SPECIAL_CFG.chillDuration,
+      chillScale: SPECIAL_CFG.chillScale,
       bonusMult: SPECIAL_CFG.bonusMult[t]
     };
+    c.totalChance = c.rainbowChance + c.bombChance + c.magnetChance + c.starChance + c.hammerChance + c.iceChance;
+    return c;
   }
 
   function applyLang(l) {
@@ -481,7 +535,7 @@
     for (var i = 0; i < walls.length; i++) M.Composite.remove(world, walls[i]);
     walls = [];
     var t = 90;
-    var opts = { isStatic: true, friction: 0.4, frictionStatic: 0.6, restitution: 0.02, label: 'wall' };
+    var opts = { isStatic: true, friction: 0.1, frictionStatic: 0.12, restitution: 0.06, label: 'wall' };
     var midY = (geo.y0 + geo.y1) / 2;
     var tall = geo.innerH + 500;
     walls.push(M.Bodies.rectangle(geo.x0 - t / 2, midY, t, tall, opts));
@@ -489,6 +543,47 @@
     walls.push(M.Bodies.rectangle((geo.x0 + geo.x1) / 2, geo.y1 + t / 2, geo.innerW + 400, t, opts));
     for (var j = 0; j < walls.length; j++) M.Composite.add(world, walls[j]);
   }
+
+  /* 🍡 부딪히는 순간 진짜 회전 — 충돌 법선·상대 가로 위치(dx = bodyB.x − bodyA.x)에 비례한 각속도.
+     모찌끼리는 맞물려 서로 반대 방향으로 빙글, 벽·바닥은 구르는 방향으로 데굴데굴. (쿨 젤리 중엔 최소화) */
+  function applyCollisionSpin(ca, cb, ba, bb, rel) {
+    if (!geo || rel < 0.6) return;
+    var power = clamp(rel, 0, 14);
+    var strength = clamp(power / 7, 0, 1.4);
+    var dx = bb.position.x - ba.position.x;
+    var dy = bb.position.y - ba.position.y;
+    var dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+    var nx = dx / dist, ny = dy / dist;                       // A → B 충돌 법선
+    var va = ba.velocity, vb = bb.velocity;
+    var rvx = vb.x - va.x, rvy = vb.y - va.y;
+    var tanV = rvx * (-ny) + rvy * nx;                        // 접선 방향 상대 속도
+    if (ca && !ca.consumed && cb && !cb.consumed) {
+      var rSum = Math.max(8, (ba.circleRadius || 12) + (bb.circleRadius || 12));
+      var offset = clamp(dx / rSum, -1, 1);                   // 상대 가로 위치 — 어깨에 비스듬히 맞은 정도
+      var wA = clamp((-offset) * 1.4 + clamp(tanV / 6, -1, 1) * 0.5, -1.5, 1.5) * strength * 0.095;
+      var wB = -wA;                                           // 맞물린 두 모찌는 반대로 돈다
+      if (ca._chilled) wA *= 0.08;
+      if (cb._chilled) wB *= 0.08;
+      M.Body.setAngularVelocity(ba, clamp(ba.angularVelocity + wA, -0.6, 0.6));
+      M.Body.setAngularVelocity(bb, clamp(bb.angularVelocity + wB, -0.6, 0.6));
+    } else if (ca || cb) {
+      var cat = ca || cb, body = ca ? ba : bb, other = ca ? bb : ba;
+      if (cat._chilled) return;
+      var wi = walls.indexOf(other);
+      var r = Math.max(8, body.circleRadius || 12);
+      var v = body.velocity;
+      var spin = 0;
+      if (wi === 2) spin = (v.x / r) * 0.9;                    // 바닥 — 굴러가는 방향
+      else if (wi === 0) spin = (v.y / r) * 0.9;               // 왼쪽 벽
+      else if (wi === 1) spin = -(v.y / r) * 0.9;              // 오른쪽 벽
+      else spin = offsetFallbackSpin(dx, r, strength);
+      if (spin) {
+        spin = clamp(spin, -0.3, 0.3);
+        M.Body.setAngularVelocity(body, clamp(body.angularVelocity + spin, -0.6, 0.6));
+      }
+    }
+  }
+  function offsetFallbackSpin(dx, r, strength) { return clamp(dx / (r * 2), -1, 1) * 0.2 * strength; }
 
   function onCollisionStart(evt) {
     var pairs = evt.pairs || [];
@@ -499,13 +594,26 @@
       // 💣 젤리 폭탄 — 바닥·다른 모찌에 닿으면 도화선 점화 (0.8초 뒤 펑!!)
       if (ca && !ca.consumed && ca.special === SPECIAL_BOMB) armBomb(ca);
       if (cb && !cb.consumed && cb.special === SPECIAL_BOMB) armBomb(cb);
+      // 🧲 자석 모찌 — 무언가에 닿는 순간 자기장 파동으로 짝꿍 모찌를 끌어당긴다
+      if (ca && !ca.consumed && ca.special === SPECIAL_MAGNET) fireMagnet(ca);
+      if (cb && !cb.consumed && cb.special === SPECIAL_MAGNET) fireMagnet(cb);
+      // ✨ 피버 별 모찌 — 닿으면 15초간 합체 점수 ×2 FEVER!
+      if (ca && !ca.consumed && ca.special === SPECIAL_STAR) triggerFever(ca);
+      if (cb && !cb.consumed && cb.special === SPECIAL_STAR) triggerFever(cb);
+      if (ca && ca.consumed) ca = null;
+      if (cb && cb.consumed) cb = null;
       if (!ca && !cb) continue;
       var va = ba.velocity, vb = bb.velocity;
       var rel = Math.sqrt((va.x - vb.x) * (va.x - vb.x) + (va.y - vb.y) * (va.y - vb.y));
       if (rel < 0.5) continue;
       var imp = Math.min(rel, 13);
-      if (ca && !ca.consumed) ca.sq.v += imp * 0.42;
-      if (cb && !cb.consumed) cb.sq.v += imp * 0.42;
+      // 착지 찌그러짐(squash & stretch) — 쿨 젤리 중에는 차분하게 최소화
+      if (ca && !ca.consumed) ca.sq.v += imp * (ca._chilled ? 0.1 : 0.5);
+      if (cb && !cb.consumed) cb.sq.v += imp * (cb._chilled ? 0.1 : 0.5);
+      // 🍡 부딪힌 순간 진짜 구름 회전 (법선·상대 가로 위치 비례)
+      if (ca && ca.consumed) ca = null;
+      if (cb && cb.consumed) cb = null;
+      if (ca || cb) applyCollisionSpin(ca, cb, ba, bb, rel);
       if (rel > 2.6) {
         if (Snd) Snd.land(rel / 10);
         var x = p.collision ? p.collision.supports[0] ? p.collision.supports[0].x : ba.position.x : ba.position.x;
@@ -526,11 +634,12 @@
     var special = opts.special || SPECIAL_NONE;
     var sizeLevel = special ? SPECIAL_SIZE[special] : level;
     var pr = physRadius(sizeLevel), vr = visualRadius(sizeLevel);
+    // 🍡 데구르르 뒹구는 떡고양이 — 낮은 마찰(0.06~0.14)로 어깨·벽에 닿으면 톡 굴러 떨어지고, 쫀득한 젤리 반발(0.18~0.28)
     var body = M.Bodies.circle(x, y, pr, {
-      restitution: 0.12,
-      friction: 0.42,
-      frictionStatic: 0.7,
-      frictionAir: 0.003,
+      restitution: rand(0.18, 0.28),
+      friction: rand(0.06, 0.14),
+      frictionStatic: 0.1,
+      frictionAir: 0.0022,
       density: 0.001,
       slop: 0.02,
       label: 'cat'
@@ -547,10 +656,12 @@
       consumed: false,
       phase: Math.random() * TAU,
       sq: { s: opts.pop ? -0.26 : 0, v: 0 },
-      fuseStarted: false, fuseAt: 0, fuseEnd: 0, fuseDur: BOMB_FUSE_TIME
+      fuseStarted: false, fuseAt: 0, fuseEnd: 0, fuseDur: BOMB_FUSE_TIME,
+      _chilled: false, _chillOrig: null, visRot: 0
     };
     cats.push(cat);
     catByBody.set(body.id, cat);
+    if (chillActive()) applyChillToCat(cat);   // ❄️ 쿨 젤리 효과 중 떨어진 모찌도 함께 차분히
     return cat;
   }
 
@@ -573,7 +684,7 @@
     return 1;
   }
 
-  // 스폰 뽑기: 단계에 따라 🌈 조커 / 💣 젤리 폭탄이 섞이고, 나머지는 Lv1~5
+  // 스폰 뽑기: 단계에 따라 6종 스페셜(🌈💣🧲✨🔨❄️)이 섞이고, 나머지는 Lv1~5
   function randomSpawnPick() {
     if (forcedSpawn) return { level: 0, special: forcedSpawn };
     var cfg = specialConfig(activeStage());
@@ -581,6 +692,14 @@
     if (cfg.rainbowChance > 0 && r < cfg.rainbowChance) return { level: 0, special: SPECIAL_RAINBOW };
     r -= cfg.rainbowChance;
     if (cfg.bombChance > 0 && r < cfg.bombChance) return { level: 0, special: SPECIAL_BOMB };
+    r -= cfg.bombChance;
+    if (cfg.magnetChance > 0 && r < cfg.magnetChance) return { level: 0, special: SPECIAL_MAGNET };
+    r -= cfg.magnetChance;
+    if (cfg.starChance > 0 && r < cfg.starChance) return { level: 0, special: SPECIAL_STAR };
+    r -= cfg.starChance;
+    if (cfg.hammerChance > 0 && r < cfg.hammerChance) return { level: 0, special: SPECIAL_HAMMER };
+    r -= cfg.hammerChance;
+    if (cfg.iceChance > 0 && r < cfg.iceChance) return { level: 0, special: SPECIAL_ICE };
     return { level: randomSpawnLevel(), special: SPECIAL_NONE };
   }
 
@@ -613,7 +732,13 @@
     floaters = [];
     score = 0; combo = 0; comboTimer = 0; lastMergeAt = -99;
     mergesCount = 0; dropsCount = 0; maxLevel = 0;
-    specialStats = { spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0 };
+    specialStats = {
+      spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0,
+      magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, chillTriggers: 0
+    };
+    feverUntil = 0; feverCount = 0; chillUntil = 0; chillCount = 0; feverDustAcc = 0;
+    shakeDangerFreeUntil = 0;
+    magnetLocks = [];
     stage = forcedStage || 1;
     stageClearLock = false; stageClearTimer = 0; clearQueue = []; clearBonusTotal = 0;
     grandMaster = (stage >= STAGE_COUNT) && false;
@@ -672,7 +797,8 @@
     var y = heldY(pick);
     var c = addCat(pick.level, x, y, { special: pick.special });
     M.Body.setVelocity(c.body, { x: 0, y: 1.4 });
-    M.Body.setAngularVelocity(c.body, rand(-0.04, 0.04));
+    // 기본 낙하는 똑바로 — 회전은 부딪히는 순간(onCollisionStart) 진짜 물리로 시작된다
+    M.Body.setAngularVelocity(c.body, 0);
     if (pick.special) specialStats.spawned++;
     else discover(pick.level);
     dropsCount++;
@@ -704,8 +830,8 @@
     if (els.nextOrb) {
       var sp = nextPick.special;
       els.nextOrb.classList.toggle('special', !!sp);
-      els.nextOrb.classList.toggle('special-rainbow', sp === SPECIAL_RAINBOW);
-      els.nextOrb.classList.toggle('special-bomb', sp === SPECIAL_BOMB);
+      for (var sk in SPECIAL_KINDS) if (SPECIAL_KINDS.hasOwnProperty(sk)) els.nextOrb.classList.remove('special-' + SPECIAL_KINDS[sk]);
+      if (sp) els.nextOrb.classList.add('special-' + (SPECIAL_KINDS[sp] || 'rainbow'));
       els.nextOrb.setAttribute('data-special', sp ? SPECIAL_KINDS[sp] : '');
     }
     els.dexCount.textContent = state === 'title' ? String(LEVELS) : String(discovered.size);
@@ -916,7 +1042,10 @@
   function unlockNoticeFor(ns) {
     if (ns === 2) return tr('unlock2');
     if (ns === 3) return tr('unlock3');
-    if (ns === 5) return tr('up5');
+    if (ns === 4) return tr('unlock4');
+    if (ns === 5) return tr('unlock5');
+    if (ns === 6) return tr('unlock6');
+    if (ns === 7) return tr('unlock7');
     if (ns === 10) return tr('up10');
     if (ns === 15) return tr('up15');
     if (ns === 20) return tr('up20');
@@ -931,6 +1060,13 @@
     if (!els.stageBanner) return;
     els.stageBannerKicker.textContent = isFinal ? 'GRAND MASTER!' : (tr('stageWord') + ' ' + ns + '!');
     els.stageBannerName.textContent = isFinal ? tr('grandMasterName') : stageName(ns);
+    // STAGE 3부터 낙하 가이드라인 OFF — 전환 배너에 한 줄 힌트
+    if (els.stageBannerGuide) {
+      var gt = (ns === 3) ? tr('guideOff') : '';
+      els.stageBannerGuide.classList.remove('show');
+      els.stageBannerGuide.textContent = gt;
+      if (gt) { void els.stageBannerGuide.offsetWidth; els.stageBannerGuide.classList.add('show'); }
+    }
     // 동물 테마 전환 알림 (예: 🐶 강아지 11종 등장!)
     if (els.stageBannerTheme) {
       var tn = themeChanged ? themeNoticeFor(currentTheme) : '';
@@ -944,7 +1080,7 @@
       var notice = isFinal ? tr('up20') : unlockNoticeFor(ns);
       els.stageBannerUnlock.classList.remove('show');
       els.stageBannerUnlock.textContent = notice;
-      els.stageBannerUnlock.setAttribute('data-kind', (ns === 2 || ns === 3) ? 'new' : 'up');
+      els.stageBannerUnlock.setAttribute('data-kind', (ns >= 2 && ns <= 7) ? 'new' : 'up');
       if (notice) { void els.stageBannerUnlock.offsetWidth; els.stageBannerUnlock.classList.add('show'); }
     }
     els.stageBanner.setAttribute('data-stage', String(ns));
@@ -1118,6 +1254,7 @@
     shakeCooldown = SHAKE_COOLDOWN;
     shakeDurCur = SHAKE_DUR;
     shakeAnimT = SHAKE_DUR;
+    shakeDangerFreeUntil = time + SHAKE_DANGER_PAUSE;   // 흔드는 동안 + 직후 2.2초 위험 타이머 정지!
     shakeSide = -shakeSide;
     shakePulses = 0;
     if (Snd && Snd.shake) Snd.shake();
@@ -1192,24 +1329,53 @@
     return true;
   }
 
+  /* 🐾 흔들기 2단계 믹스 — 1차: 강한 수직+좌우 교차 임펄스(기존 대비 ~1.75배) · 2차: 작은 모찌가 큰 모찌 틈으로 굴러 들어가도록 뒤섞기.
+     안전: 위험선 위로는 절대 못 넘치게 클램프 · 유리통 안으로 위치/속도 상한 클램프 · 흔드는 동안 + 2.2초 위험 타이머 정지 */
   function applyShakePulse(i) {
     // Matter 0.19: Δv = force / mass × deltaTime²  (deltaTime = 16.67ms → 277.8)
     var IMP = 277.8;
-    var sign = (i % 2 === 0 ? -1 : 1) * shakeSide;
+    var phase = i < 3 ? 1 : 2;
+    var cx = (geo.x0 + geo.x1) / 2;
     for (var k = 0; k < cats.length; k++) {
       var c = cats[k];
       if (c.consumed) continue;
       var b = c.body;
+      var sign = (i % 2 === 0 ? -1 : 1) * shakeSide;
+      var small = c.level >= 1 && c.level <= 4;       // 작은 모찌 — 가볍게 위로 떠서 틈으로
+      var big = c.level >= 9;                         // 대왕 모찌 — 바닥에 묵직하게
+      var heavy = big ? 0.6 : 1;
       // vertical headroom: never let an impulse lift a cat past the danger line
       var ceilTop = geo.dangerY + 12 * geo.base;
       var room = (b.position.y - c.vr) - ceilTop;
       var upFactor = room > 0 ? clamp(room / (c.vr * 1.6 + 26 * geo.base), 0, 1) : 0;
-      var heavy = c.level >= 9 ? 0.6 : 1;
-      var dvx = sign * rand(2.2, 3.6) * heavy;
-      var dvy = -upFactor * rand(2.6, 4.6) * (c.level >= 9 ? 0.55 : 1);
+      var dvx, dvy;
+      if (phase === 1) {
+        // 1차 — 강한 좌우 교차 + 수직 임펄스 (좌우 ±3.8~6.4 · 위 4.4~8.2 ≈ 기존의 1.75배)
+        dvx = sign * rand(3.8, 6.4) * heavy;
+        dvy = -upFactor * rand(4.4, 8.2) * (big ? 0.55 : (small ? 1.15 : 1));
+      } else {
+        // 2차 — 뒤섞기: 작은 모찌는 위로 살짝 + 안쪽/반대쪽으로, 큰 모찌는 거의 제자리, 중간 모찌는 옆으로 굴려
+        var toCenter = b.position.x < cx ? 1 : -1;
+        var dir = (i === 3 ? sign : (Math.random() < 0.5 ? toCenter : -toCenter));
+        dvx = dir * rand(2.6, 4.6) * (small ? 1.3 : (big ? 0.35 : 0.9));
+        dvy = -upFactor * rand(2.2, 4.4) * (big ? 0.35 : (small ? 1.5 : 0.8));
+      }
       M.Body.applyForce(b, b.position, { x: dvx * b.mass / IMP, y: dvy * b.mass / IMP });
-      M.Body.setAngularVelocity(b, clamp(b.angularVelocity + (Math.random() - 0.5) * 0.22, -0.4, 0.4));
-      c.sq.v += 1.2;
+      // 더 큰 랜덤 각속도 — 모찌가 데굴데굴 굴러서 자리를 확 바꾼다
+      var spin = rand(-0.25, 0.25) * (big ? 0.45 : (small ? 1.35 : 1));
+      M.Body.setAngularVelocity(b, clamp(b.angularVelocity + spin, -0.5, 0.5));
+      c.sq.v += 1.6;
+      // 안전 클램프 — 속도 상한 + 유리통 안으로 위치 고정 (밖으로 탈출 금지)
+      var v = b.velocity;
+      var sp = Math.sqrt(v.x * v.x + v.y * v.y);
+      var maxSp = 14;
+      if (sp > maxSp) M.Body.setVelocity(b, { x: v.x * maxSp / sp, y: v.y * maxSp / sp });
+      var px = clamp(b.position.x, geo.x0 + c.pr + 1, geo.x1 - c.pr - 1);
+      var minY = geo.y0 + c.pr + 1, maxY = geo.y1 - c.pr - 1;
+      var py = b.position.y;
+      if (py < minY) { py = minY; if (b.velocity.y < 0) M.Body.setVelocity(b, { x: b.velocity.x, y: 0 }); }
+      if (py > maxY) { py = maxY; if (b.velocity.y > 0) M.Body.setVelocity(b, { x: b.velocity.x, y: 0 }); }
+      if (px !== b.position.x || py !== b.position.y) M.Body.setPosition(b, { x: px, y: py });
     }
   }
 
@@ -1280,8 +1446,8 @@
   }
 
   function updateDanger(dt) {
-    // 🐾 흔들기 / 스테이지 클리어 팡! 연출 중에는 위험 타이머가 쌓이지 않는다
-    if (shakeAnimT > 0 || clearQueue.length) {
+    // 🐾 흔들기 / 스테이지 클리어 팡! 연출 중에는 위험 타이머가 쌓이지 않는다 (흔들기 후 2.2초까지)
+    if (shakeAnimT > 0 || clearQueue.length || time < shakeDangerFreeUntil) {
       dangerTimer = Math.max(0, dangerTimer - dt * 2);
       if (dangerTimer <= 0) dangerActive = false;
       return;
@@ -1344,10 +1510,10 @@
     var any = false;
     for (var i = 0; i < n; i++) {
       var a = cats[i];
-      if (a.consumed) continue;
+      if (!a || a.consumed) continue;
       for (var j = i + 1; j < n; j++) {
         var b = cats[j];
-        if (b.consumed) continue;
+        if (!b || b.consumed) continue;
         var dx = b.body.position.x - a.body.position.x;
         var dy = b.body.position.y - a.body.position.y;
         var rr = a.pr + b.pr + 1.2 * geo.scale;
@@ -1390,8 +1556,17 @@
   /* ---------------- 🌈 무지개 조커 & 💣 젤리 폭탄 ---------------- */
   function doSpecialContact(a, b) {
     var sa = a.special, sb = b.special;
-    // 폭탄은 닿는 순간 도화선 점화(0.8초 뒤 폭발) — 여기서는 조커 합체만 처리
+    if (a.consumed || b.consumed) return false;
+    // 폭탄은 닿는 순간 도화선 점화(0.8초 뒤 폭발) — 여기서는 다른 스페셜만 처리
     if (sa === SPECIAL_BOMB || sb === SPECIAL_BOMB) return false;
+    // ✨ 피버 별 모찌 — 닿으면 15초간 모든 합체 점수 ×2 FEVER!
+    if (sa === SPECIAL_STAR || sb === SPECIAL_STAR) { triggerFever(sa === SPECIAL_STAR ? a : b); return true; }
+    // ❄️ 쿨 젤리 모찌 — 떨어지면 8초간 탄성 0 + 8% 압축 정돈
+    if (sa === SPECIAL_ICE || sb === SPECIAL_ICE) { triggerChill(sa === SPECIAL_ICE ? a : b); return true; }
+    // 🧲 자석 모찌 — 반경 안 같은 레벨 짝꿍 쌍을 쫙! 끌어당김
+    if (sa === SPECIAL_MAGNET || sb === SPECIAL_MAGNET) { fireMagnet(sa === SPECIAL_MAGNET ? a : b); return true; }
+    // 🔨 뿅망치 모찌 — 닿는 첫 모찌를 콩! +2단계 점프 진화
+    if (sa === SPECIAL_HAMMER || sb === SPECIAL_HAMMER) { return hammerBonk(sa === SPECIAL_HAMMER ? a : b, sa === SPECIAL_HAMMER ? b : a); }
     var cfg = specialConfig(activeStage());
     // 🌈 조커 + 🌈 조커 → 보너스 점수 + 무지개 폭발
     if (sa === SPECIAL_RAINBOW && sb === SPECIAL_RAINBOW) {
@@ -1454,8 +1629,9 @@
     addCat(newLevel, x, y, { pop: true, vy: -0.8 });
     discover(newLevel);
     var pts = isKingEvolve
-      ? Math.round(SP_BONUS.kingTouch * cfg.bonusMult * mult)          // Lv10 대왕 모찌 → Lv11 + 보너스 점수 폭발!
-      : Math.round((MERGE_BASE[newLevel] + SP_BONUS.jokerEvolve) * cfg.bonusMult * mult);
+      ? Math.round(SP_BONUS.kingTouch * cfg.bonusMult * mult * feverMult())          // Lv10 대왕 모찌 → Lv11 + 보너스 점수 폭발!
+      : Math.round((MERGE_BASE[newLevel] + SP_BONUS.jokerEvolve) * cfg.bonusMult * mult * feverMult());
+    if (feverActive()) specialStats.feverMerges++;
     specialStats.specialBonus += pts;
     addScore(pts);
     onScorePulse();
@@ -1483,6 +1659,307 @@
     return true;
   }
 
+  /* ---------------- 🧲 자석 모찌 — 반경 안 같은 레벨 짝꿍 쌍을 쫙! 끌어당겨 연쇄 합체 유도 ---------------- */
+  function fxMagnetWave(x, y, R) {
+    particles.push({ type: 'ring', x: x, y: y, r0: R * 0.14, r1: R, life: 0, max: 0.5, color: '255,120,150', width: 5.5 });
+    particles.push({ type: 'ring', x: x, y: y, r0: R * 0.08, r1: R * 0.82, life: -0.06, max: 0.52, color: '110,170,255', width: 4.5 });
+    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.3, size: R * 0.75, color: '255,230,240' });
+    var cols = ['#ff7aa8', '#ff9bb8', '#7fb4ff', '#a8d4ff', '#ffffff', '#ffd0dc'];
+    for (var i = 0; i < 22; i++) {
+      var a = rand(0, TAU), sp = rand(80, 280);
+      particles.push({
+        type: Math.random() < 0.6 ? 'heart' : 'spark',
+        x: x + rand(-10, 10), y: y + rand(-10, 10),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(20, 90),
+        life: 0, max: rand(0.5, 0.95), size: rand(5, 10), color: pick(cols),
+        rot: rand(0, TAU), vr: rand(-6, 6), grav: 160
+      });
+    }
+  }
+
+  function fireMagnet(magnet) {
+    if (!magnet || magnet.consumed || magnet.special !== SPECIAL_MAGNET) return false;
+    var cfg = specialConfig(activeStage());
+    var R = cfg.magnetRadius * geo.scale;
+    var mx = magnet.body.position.x, my = magnet.body.position.y;
+    consumeCat(magnet);
+    specialStats.magnetPulls++;
+    var IMP = 277.8, i, c;
+    // 반경 안 일반 모찌를 레벨별로 모아 가까운 순으로 짝꿍(pair) 만들기
+    var groups = {};
+    for (i = 0; i < cats.length; i++) {
+      c = cats[i];
+      if (c.consumed || c.special) continue;
+      var dx = c.body.position.x - mx, dy = c.body.position.y - my;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > R + c.pr * 0.6) continue;
+      (groups[c.level] || (groups[c.level] = [])).push({ c: c, d: d });
+    }
+    var pairList = [];
+    for (var key in groups) {
+      if (!groups.hasOwnProperty(key)) continue;
+      var arr = groups[key];
+      arr.sort(function (p, q) { return p.d - q.d; });
+      for (var j = 0; j + 1 < arr.length; j += 2) pairList.push({ a: arr[j].c, b: arr[j + 1].c, d: arr[j].d + arr[j + 1].d });
+    }
+    pairList.sort(function (p, q) { return p.d - q.d; });
+    var pairs = 0, pts = 0;
+    for (var pi = 0; pi < pairList.length && pairs < cfg.magnetMaxPairs; pi++) {
+      var pa = pairList[pi].a, pb = pairList[pi].b;
+      if (pa.consumed || pb.consumed) continue;
+      var ax = pa.body.position.x, ay = pa.body.position.y;
+      var bx = pb.body.position.x, by = pb.body.position.y;
+      var ddx = bx - ax, ddy = by - ay;
+      var dist = Math.max(1, Math.sqrt(ddx * ddx + ddy * ddy));
+      var ux = ddx / dist, uy = ddy / dist;
+      var pull = 5.6;                         // 강한 자기장 끌림 (한 프레임 Δv)
+      var lift = 1.6;
+      M.Body.applyForce(pa.body, pa.body.position, { x: ux * pull * pa.body.mass / IMP, y: (uy * pull - lift) * pa.body.mass / IMP });
+      M.Body.applyForce(pb.body, pb.body.position, { x: -ux * pull * pb.body.mass / IMP, y: (-uy * pull - lift) * pb.body.mass / IMP });
+      magnetLocks.push({ a: pa, b: pb, until: time + 0.7 });   // 0.7초 자기장 잠금 — 서로 바짝 끌려와 합체
+      M.Body.setAngularVelocity(pa.body, clamp(pa.body.angularVelocity + rand(-0.8, 0.8), -1.4, 1.4));
+      M.Body.setAngularVelocity(pb.body, clamp(pb.body.angularVelocity + rand(-0.8, 0.8), -1.4, 1.4));
+      pa.sq.v += 1.5; pb.sq.v += 1.5;
+      pairs++;
+      pts += Math.round(SP_BONUS.magnetPair * cfg.bonusMult);
+    }
+    // 반경 안 모든 모찌를 자석 쪽으로 살짝 당김 (자기장 파동)
+    for (i = 0; i < cats.length; i++) {
+      c = cats[i];
+      if (c.consumed) continue;
+      var gx = mx - c.body.position.x, gy = my - c.body.position.y;
+      var gd = Math.sqrt(gx * gx + gy * gy) || 1;
+      if (gd > R) continue;
+      var tug = clamp(1 - gd / R, 0, 1) * 2.0;
+      M.Body.applyForce(c.body, c.body.position, { x: (gx / gd) * tug * c.body.mass / IMP, y: (gy / gd) * tug * c.body.mass / IMP });
+      c.sq.v += 0.6;
+    }
+    specialStats.magnetPairs += pairs;
+    if (pts > 0) { specialStats.specialBonus += pts; addScore(pts); onScorePulse(); }
+    fxMagnetWave(mx, my, R);
+    addFloater(mx, my - magnet.vr * 0.85, tr('magnetWord'), 'magnet', 28, 1.35);
+    if (pairs > 0) addFloater(mx, my - magnet.vr * 0.85 + 24 * geo.base, '+' + fmt(pts), 'gold', 22, 1.2);
+    if (Snd && Snd.magnet) Snd.magnet();
+    vibrate([16, 22, 16]);
+    shake(2.4, 0.28);
+    compactCats();
+    return true;
+  }
+
+  /* ---------------- ✨ 피버 별 모찌 — 15초간 모든 합체 점수 ×2! ---------------- */
+  function fxFeverBurst(x, y, vr) {
+    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.4, r1: vr * 4.2, life: 0, max: 0.6, color: '255,220,90', width: 6 });
+    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.2, r1: vr * 3.2, life: -0.06, max: 0.55, color: '255,248,200', width: 4 });
+    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.34, size: vr * 3.2, color: '255,246,190' });
+    var cols = ['#ffe27a', '#fff3b0', '#ffd04a', '#ffbf3a', '#ffffff'];
+    for (var i = 0; i < 36; i++) {
+      var a = rand(0, TAU), sp = rand(100, 340);
+      particles.push({
+        type: 'star', x: x + rand(-vr * 0.3, vr * 0.3), y: y + rand(-vr * 0.3, vr * 0.3),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(30, 130),
+        life: -rand(0, 0.05), max: rand(0.6, 1.25), size: rand(5, 11), color: pick(cols),
+        rot: rand(0, TAU), vr: rand(-7, 7), grav: 150
+      });
+    }
+  }
+
+  function triggerFever(star) {
+    if (!star || star.consumed || star.special !== SPECIAL_STAR) return false;
+    var cfg = specialConfig(activeStage());
+    var sx = star.body.position.x, sy = star.body.position.y, svr = star.vr;
+    consumeCat(star);
+    feverUntil = time + cfg.feverDuration;
+    feverCount++;
+    specialStats.feverTriggers++;
+    var pts = Math.round(SP_BONUS.feverStar * cfg.bonusMult * feverMult());
+    specialStats.specialBonus += pts;
+    addScore(pts); onScorePulse();
+    fxFeverBurst(sx, sy, svr);
+    addFloater(sx, sy - svr * 0.8, tr('feverWord'), 'fever', 30, 1.55);
+    addFloater(sx, sy - svr * 0.8 + 26 * geo.base, '+' + fmt(pts), 'gold', 22, 1.2);
+    if (Snd && Snd.fever) Snd.fever();
+    vibrate([22, 30, 22, 30, 60]);
+    shake(4.2, 0.36);
+    compactCats();
+    return true;
+  }
+
+  /* ---------------- 🔨 황금 뿅망치 모찌 — 콩! +2단계 점프 진화 ---------------- */
+  function fxHammerBonk(x, y, vr) {
+    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.5, r1: vr * 3.0, life: 0, max: 0.42, color: '255,205,90', width: 5 });
+    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.28, size: vr * 2.6, color: '255,240,190' });
+    var cols = ['#ffe27a', '#fff3c0', '#ffb84a', '#ffffff', '#ffd0e0'];
+    for (var i = 0; i < 24; i++) {
+      var a = rand(0, TAU), sp = rand(110, 340);
+      particles.push({
+        type: Math.random() < 0.5 ? 'star' : 'spark',
+        x: x + rand(-vr * 0.25, vr * 0.25), y: y + rand(-vr * 0.25, vr * 0.25),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(40, 130),
+        life: 0, max: rand(0.5, 1.0), size: rand(5, 10), color: pick(cols),
+        rot: rand(0, TAU), vr: rand(-7, 7), grav: 260
+      });
+    }
+  }
+
+  function hammerBonk(hammer, other) {
+    if (!hammer || hammer.consumed || hammer.special !== SPECIAL_HAMMER) return false;
+    if (!other || other.consumed) return false;
+    var cfg = specialConfig(activeStage());
+    var x = other.body.position.x, y = other.body.position.y;
+    // 다른 스페셜과 부딪힘 → 뿅망치만 소모 + 작은 보너스
+    if (other.special) {
+      consumeCat(hammer);
+      var sbp = Math.round(SP_BONUS.hammerBig * 0.4 * cfg.bonusMult);
+      specialStats.specialBonus += sbp;
+      addScore(sbp);
+      fxHammerBonk(x, y, other.vr);
+      addFloater(x, y - other.vr * 0.9, tr('bonkWord'), 'bonk', 26, 1.25);
+      if (Snd && Snd.bonk) Snd.bonk();
+      compactCats();
+      return true;
+    }
+    var lv = other.level;
+    if (lv >= LEVELS - 1) {
+      // Lv10 · Lv11 대왕 모찌 — 더 못 올라가니 큰 보너스 점수!
+      consumeCat(hammer);
+      specialStats.hammerBigs++;
+      specialStats.hammerBonks++;
+      var bigPts = Math.round(SP_BONUS.hammerBig * cfg.bonusMult * bumpCombo() * feverMult());
+      specialStats.specialBonus += bigPts;
+      addScore(bigPts); onScorePulse();
+      fxHammerBonk(x, y, other.vr);
+      fxSparkleBurst(x, y, 18, 240);
+      addFloater(x, y - other.vr * 0.95, tr('bonkWord'), 'bonk', 32, 1.35);
+      addFloater(x, y - other.vr * 0.95 + 26 * geo.base, '+' + fmt(bigPts), 'gold', 24, 1.35);
+      other.sq.v += 1.8;
+      if (Snd && Snd.bonk) Snd.bonk();
+      if (Snd && Snd.grand) Snd.grand();
+      vibrate([26, 34, 26, 40, 80]);
+      shake(5.5, 0.38);
+      compactCats();
+      return true;
+    }
+    // Lv1~9 → 콩! +2단계 점프 진화 (Lv9 → Lv11 대왕)
+    var newLevel = Math.min(LEVELS, lv + (cfg.hammerJump || 2));
+    consumeCat(hammer); consumeCat(other);
+    mergesCount++;
+    specialStats.hammerBonks++;
+    specialStats.hammerJumpTotal += (newLevel - lv);
+    var mult = bumpCombo();
+    var pr = physRadius(newLevel);
+    var nx = clamp(x, geo.x0 + pr * 1.01, geo.x1 - pr * 1.01);
+    var ny = clamp(y, geo.y0 + pr * 1.01, geo.y1 - pr * 1.01);
+    addCat(newLevel, nx, ny, { pop: true, vy: -0.8 });
+    discover(newLevel);
+    var pts = Math.round((MERGE_BASE[newLevel] + SP_BONUS.hammerEvolve) * cfg.bonusMult * mult * feverMult());
+    if (feverActive()) specialStats.feverMerges++;
+    specialStats.specialBonus += pts;
+    addScore(pts); onScorePulse();
+    var vr = visualRadius(newLevel);
+    fxHammerBonk(nx, ny, vr);
+    fxMerge(newLevel, nx, ny);
+    addFloater(nx, ny - vr * 0.95, tr('bonkWord'), 'bonk', 32, 1.35);
+    addFloater(nx, ny - vr * 0.95 + 24 * geo.base, '+' + fmt(pts) + (feverActive() ? ' ×2' : ''), 'gold', 23, 1.25);
+    if (newLevel >= LEVELS) {
+      fxConfetti(nx, ny, 56);
+      fxSparkleBurst(nx, ny, 32, 290);
+      if (Snd && Snd.grand) Snd.grand();
+      shake(6.2, 0.42);
+      vibrate([30, 40, 30, 40, 90]);
+    } else {
+      shake(3, 0.3);
+      vibrate([18, 24, 18]);
+    }
+    if (Snd && Snd.bonk) Snd.bonk();
+    if (Snd && Snd.merge) Snd.merge(combo, newLevel);
+    compactCats();
+    return true;
+  }
+
+  /* ---------------- ❄️ 쿨 젤리 모찌 — 8초간 탄성 0 + 8% 압축 정돈 ---------------- */
+  function applyChillToCat(c) {
+    if (!c || c.consumed || c._chilled) return;
+    var b = c.body;
+    c._chilled = true;
+    c._chillOrig = { rest: b.restitution, fr: b.friction, fs: b.frictionStatic, fa: b.frictionAir };
+    b.restitution = 0;
+    b.friction = 0.78;
+    b.frictionStatic = 1.05;
+    b.frictionAir = 0.012;
+    var k = SPECIAL_CFG.chillScale;
+    M.Body.scale(b, k, k);
+    c.pr *= k; c.vr *= k;
+    // 차분히 가라앉게 — 튕김·미끄럼 속도 감쇠
+    var v = b.velocity;
+    M.Body.setVelocity(b, { x: v.x * 0.4, y: v.y * 0.4 });
+    M.Body.setAngularVelocity(b, b.angularVelocity * 0.3);
+  }
+
+  function restoreChillCat(c) {
+    if (!c || !c._chilled) return;
+    c._chilled = false;
+    var o = c._chillOrig; c._chillOrig = null;
+    if (c.consumed || !o) return;
+    var b = c.body;
+    b.restitution = o.rest; b.friction = o.fr; b.frictionStatic = o.fs; b.frictionAir = o.fa;
+    var inv = 1 / SPECIAL_CFG.chillScale;
+    M.Body.scale(b, inv, inv);
+    c.pr /= SPECIAL_CFG.chillScale; c.vr /= SPECIAL_CFG.chillScale;
+    var px = clamp(b.position.x, geo.x0 + c.pr + 1, geo.x1 - c.pr - 1);
+    var py = clamp(b.position.y, geo.y0 + c.pr + 1, geo.y1 - c.pr - 1);
+    M.Body.setPosition(b, { x: px, y: py });
+    var v = b.velocity;
+    M.Body.setVelocity(b, { x: v.x * 0.3, y: v.y * 0.3 });
+  }
+
+  function fxChillBurst(x, y, vr) {
+    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.4, r1: Math.max(geo.innerW * 0.9, vr * 4), life: 0, max: 0.7, color: '150,225,255', width: 6 });
+    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.2, r1: vr * 3.2, life: -0.06, max: 0.55, color: '225,250,255', width: 4 });
+    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.34, size: vr * 3.0, color: '210,245,255' });
+    var cols = ['#bfe9ff', '#e6faff', '#8fd8ff', '#ffffff', '#a8f0e0'];
+    for (var i = 0; i < 30; i++) {
+      var a = rand(0, TAU), sp = rand(80, 300);
+      particles.push({
+        type: Math.random() < 0.55 ? 'star' : 'spark',
+        x: x + rand(-vr * 0.3, vr * 0.3), y: y + rand(-vr * 0.3, vr * 0.3),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(20, 110),
+        life: 0, max: rand(0.7, 1.35), size: rand(4, 9), color: pick(cols),
+        rot: rand(0, TAU), vr: rand(-5, 5), grav: 70
+      });
+    }
+  }
+
+  function triggerChill(ice) {
+    if (!ice || ice.consumed || ice.special !== SPECIAL_ICE) return false;
+    var cfg = specialConfig(activeStage());
+    var ix = ice.body.position.x, iy = ice.body.position.y, ivr = ice.vr;
+    consumeCat(ice);
+    chillUntil = time + cfg.chillDuration;
+    chillCount++;
+    specialStats.chillTriggers++;
+    for (var i = 0; i < cats.length; i++) applyChillToCat(cats[i]);
+    var pts = Math.round(SP_BONUS.iceCool * cfg.bonusMult);
+    specialStats.specialBonus += pts;
+    addScore(pts); onScorePulse();
+    fxChillBurst(ix, iy, ivr);
+    addFloater(ix, iy - ivr * 0.85, tr('chillWord'), 'chill', 28, 1.4);
+    addFloater(ix, iy - ivr * 0.85 + 24 * geo.base, '+' + fmt(pts), 'gold', 21, 1.2);
+    if (Snd && Snd.chill) Snd.chill();
+    vibrate([14, 20, 14]);
+    shake(2, 0.25);
+    compactCats();
+    return true;
+  }
+
+  function endChill() {
+    chillUntil = 0;
+    for (var i = 0; i < cats.length; i++) {
+      var c = cats[i];
+      if (c.consumed || !c._chilled) continue;
+      restoreChillCat(c);
+    }
+  }
+
   /* ---------------- 💣 젤리 폭탄 — 0.8초 도화선 → 펑!! ---------------- */
   function armBomb(cat, delay) {
     if (!cat || cat.consumed || cat.special !== SPECIAL_BOMB || cat.fuseStarted) return;
@@ -1503,7 +1980,7 @@
     var R = cfg.bombRadius * geo.scale;
     consumeCat(bomb);
     var mult = Math.max(1, 1 + 0.25 * (combo - 1));
-    var victims = [], protectedBig = [], chain = [];
+    var victims = [], protectedBig = [], chain = [], starTriggers = [];
     for (var i = 0; i < cats.length; i++) {
       var c = cats[i];
       if (c.consumed || c === bomb) continue;
@@ -1511,7 +1988,8 @@
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d > R + c.pr * 0.6) continue;
       if (c.special === SPECIAL_BOMB) chain.push(c);
-      else if (c.special === SPECIAL_RAINBOW) victims.push({ cat: c, d: d });
+      else if (c.special === SPECIAL_STAR) starTriggers.push(c);        // ✨ 피버 별 — 폭발에 닿으면 터지며 FEVER!
+      else if (c.special) victims.push({ cat: c, d: d });               // 🌈🧲🔨❄️ 스페셜도 반경 안이면 휩쓸림
       else if (c.level >= LEVELS - 1) protectedBig.push(c);   // Lv10 · Lv11 대왕은 보호 + 큰 점수!
       else if (c.level >= 1) victims.push({ cat: c, d: d });
     }
@@ -1521,7 +1999,7 @@
       var vc = victims[v].cat;
       if (vc.consumed) continue;
       var vx = vc.body.position.x, vy = vc.body.position.y;
-      var base = vc.special === SPECIAL_RAINBOW ? 60 : (CLEAR_BONUS[vc.level - 1] || 20);
+      var base = vc.special ? 60 : (CLEAR_BONUS[vc.level - 1] || 20);
       var pts = Math.round(base * 1.2 * cfg.bonusMult * mult);
       consumeCat(vc);
       removed++;
@@ -1541,6 +2019,7 @@
       addFloater(pc.body.position.x, pc.body.position.y - pc.vr * 0.85, tr('protectWord') + ' +' + fmt(ppts), 'gold', 20, 1.3);
     }
     for (var ch = 0; ch < chain.length; ch++) armBomb(chain[ch], BOMB_CHAIN_DELAY);
+    for (var st = 0; st < starTriggers.length; st++) if (!starTriggers[st].consumed) triggerFever(starTriggers[st]);
     // 폭풍이 반경 안팎의 남은 모찌를 살짝 밀쳐낸다
     var IMP = 277.8;
     for (var w = 0; w < cats.length; w++) {
@@ -1590,7 +2069,8 @@
 
     if (newLevel > LEVELS) {
       // 두 그랜드 왕모찌가 만났다 — 초대형 축하!
-      var gpts = Math.round(GRAND_BONUS * mult);
+      var gpts = Math.round(GRAND_BONUS * mult * feverMult());
+      if (feverActive()) specialStats.feverMerges++;
       addScore(gpts);
       onScorePulse();
       fxGrand(mid.x, mid.y);
@@ -1609,13 +2089,15 @@
     discover(newLevel);
 
     var base = MERGE_BASE[newLevel] || 0;
-    var pts = Math.round(base * mult);
+    var feverNow = feverActive();
+    var pts = Math.round(base * mult * (feverNow ? FEVER_MULT : 1));
+    if (feverNow) specialStats.feverMerges++;
     addScore(pts);
     onScorePulse();
 
     var vr = visualRadius(newLevel);
     fxMerge(newLevel, x, y);
-    addFloater(x, y - vr * 0.95, '+' + fmt(pts), 'score', newLevel >= 8 ? 28 : 22, 1.15);
+    addFloater(x, y - vr * 0.95, '+' + fmt(pts) + (feverNow ? ' ×2' : ''), feverNow ? 'fever' : 'score', newLevel >= 8 ? 28 : 22, 1.15);
     if (combo >= 2) {
       addFloater(x + 8, y - vr * 0.95 - 30 * geo.base, tr('comboWord') + ' x' + combo + '!', 'combo', 19, 1.15);
     }
@@ -1657,7 +2139,11 @@
       info: { fill: '#ffffff', stroke: 'rgba(90,50,20,0.85)' },
       wild: { fill: '#ffe9ff', stroke: '#a13a8f' },
       fuse: { fill: '#fff3a8', stroke: '#8a2a1e' },
-      boom: { fill: '#ffe14d', stroke: '#b01e4a' }
+      boom: { fill: '#ffe14d', stroke: '#b01e4a' },
+      fever: { fill: '#fff3a0', stroke: '#b06a10' },
+      magnet: { fill: '#e9f3ff', stroke: '#3a4fa8' },
+      bonk: { fill: '#fff6d8', stroke: '#9a5316' },
+      chill: { fill: '#e8fbff', stroke: '#247a9a' }
     };
     var st = styles[style] || styles.score;
     floaters.push({
@@ -1868,6 +2354,57 @@
   /* ============================================================
      UPDATE
      ============================================================ */
+  function updateMagnetLocks(dt) {
+    if (!magnetLocks.length) return;
+    var IMP = 277.8;
+    for (var i = magnetLocks.length - 1; i >= 0; i--) {
+      var L = magnetLocks[i];
+      if (time > L.until || L.a.consumed || L.b.consumed) { magnetLocks.splice(i, 1); continue; }
+      var ax = L.a.body.position.x, ay = L.a.body.position.y;
+      var bx = L.b.body.position.x, by = L.b.body.position.y;
+      var dx = bx - ax, dy = by - ay;
+      var d = Math.sqrt(dx * dx + dy * dy) || 1;
+      if (d < 2) continue;
+      var ux = dx / d, uy = dy / d;
+      var pull = 0.42;    // 프레임당 자기장 끌림
+      M.Body.applyForce(L.a.body, L.a.body.position, { x: ux * pull * L.a.body.mass / IMP, y: (uy * pull - 0.2) * L.a.body.mass / IMP });
+      M.Body.applyForce(L.b.body, L.b.body.position, { x: -ux * pull * L.b.body.mass / IMP, y: (-uy * pull - 0.2) * L.b.body.mass / IMP });
+      L.a.sq.v += 0.15; L.b.sq.v += 0.15;
+    }
+  }
+
+  function updateFever(dt) {
+    var active = feverUntil > time;
+    if (!active && feverUntil) { feverUntil = 0; }
+    if (active && state === 'playing') {
+      // 황금 별가루가 유리통 안에 사르르
+      feverDustAcc += dt;
+      while (feverDustAcc > 0.07) {
+        feverDustAcc -= 0.07;
+        particles.push({
+          type: 'star', x: rand(geo.x0 + 8, geo.x1 - 8), y: rand(geo.y0, geo.y0 + geo.innerH * 0.35),
+          vx: rand(-24, 24), vy: rand(40, 110), life: 0, max: rand(0.8, 1.5), size: rand(4, 8),
+          color: pick(['#ffe27a', '#fff3b0', '#ffd04a']), rot: rand(0, TAU), vr: rand(-4, 4), grav: 70
+        });
+      }
+    } else feverDustAcc = 0;
+    if (els.feverBadge) {
+      var show = active && state === 'playing';
+      if (show !== feverBadgeShown) {
+        feverBadgeShown = show;
+        els.feverBadge.classList.toggle('show', show);
+        els.feverBadge.setAttribute('aria-hidden', show ? 'false' : 'true');
+      }
+      if (show) {
+        var sec = Math.max(0, Math.ceil(feverUntil - time));
+        if (sec !== feverBadgeSec) {
+          feverBadgeSec = sec;
+          if (els.feverTime) els.feverTime.textContent = String(sec);
+        }
+      } else feverBadgeSec = -1;
+    }
+  }
+
   function stepPhysics(dt) {
     M.Engine.update(engine, dt * 1000);
     if (state === 'playing') {
@@ -1888,6 +2425,13 @@
         if (comboTimer <= 0) combo = 0;
       }
       if (hintVisible && time > hintUntil) hideHint();
+
+      // ❄️ 쿨 젤리 — 8초 정돈 종료 → 원래 탄성·크기 복원
+      if (chillUntil && time >= chillUntil) endChill();
+      // ✨ 피버 — 15초 종료·FEVER ×2! 배지·황금 별가루
+      updateFever(dt);
+      // 🧲 자석 짝꿍 끌림 잠금
+      updateMagnetLocks(dt);
 
       // 🐾 흔들기 쿨타임 & 임펄스 펄스
       if (shakeCooldown > 0) {
@@ -2291,9 +2835,18 @@
     if (held) {
       rot = Math.sin(time * 2.6 + c.phase) * 0.055;
     } else if (c.level >= 10) {
-      rot = clamp(c.body.angularVelocity * 0.008, -0.08, 0.08) + breathe * 0.01;
+      rot = clamp(c.body.angularVelocity * 0.25, -0.1, 0.1) + breathe * 0.01;
+    } else if (c.special) {
+      rot = clamp(c.body.angularVelocity * 0.9, -0.6, 0.6) + breathe * 0.012;
     } else {
-      rot = clamp(c.body.angularVelocity * 0.016, -0.22, 0.22) + breathe * 0.012;
+      // 🍡 데구르르 — 물리 각도(body.angle)를 그대로 따라 굴러가고, 멈추면 가장 가까운 똑바로 자세로 스르륵 복귀
+      if (c.visRot == null) c.visRot = c.body.angle;
+      c.visRot += (c.body.angle - c.visRot);
+      if (c.body.speed * c.body.speed < 0.02 && Math.abs(c.body.angularVelocity) < 0.014) {
+        var upRot = Math.round(c.visRot / TAU) * TAU;
+        c.visRot += (upRot - c.visRot) * 0.12;
+      }
+      rot = c.visRot + breathe * 0.012;
     }
     if (armed) {
       rot += Math.sin(time * 44 + c.phase) * armRamp * 0.14;
@@ -2472,24 +3025,27 @@
     var x = clampAim(aimX, pick);
     var hy = heldY(pick) + Math.sin(time * 3) * 2.0;
     var topY = hy + vr * 0.88, botY = geo.y1 - 3;
+    var showGuide = guideEnabled();
 
-    // guide rays
-    ctx.save();
-    var scale = geo.scale;
-    ctx.setLineDash([8 * scale, 9 * scale]);
-    ctx.lineDashOffset = -time * 52;
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = pick.special ? 'rgba(255, 244, 255, 0.96)' : 'rgba(255, 255, 255, 0.92)';
-    ctx.shadowColor = pick.special === SPECIAL_BOMB ? 'rgba(255, 90, 150, 0.95)' : (pick.special === SPECIAL_RAINBOW ? 'rgba(255, 150, 235, 0.95)' : 'rgba(255, 200, 110, 0.95)');
-    ctx.shadowBlur = pick.special ? 10 : 7;
-    ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x, botY); ctx.stroke();
-    ctx.setLineDash([]); ctx.shadowBlur = 0;
-    // landing marker
-    var mk = 0.85 + 0.15 * Math.sin(time * 5);
-    ctx.fillStyle = pick.special ? 'rgba(255, 220, 245, 0.42)' : 'rgba(255, 240, 205, 0.36)';
-    ctx.beginPath(); ctx.ellipse(x, geo.y1 - 4.5 * scale, vr * 0.88 * mk, 4.6 * scale, 0, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'; ctx.lineWidth = 1.3; ctx.stroke();
-    ctx.restore();
+    // guide rays + landing marker — STAGE 1~2만 표시, STAGE 3부터는 감으로 떨어뜨리는 실전 모드!
+    if (showGuide) {
+      ctx.save();
+      var scale = geo.scale;
+      ctx.setLineDash([8 * scale, 9 * scale]);
+      ctx.lineDashOffset = -time * 52;
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = pick.special ? 'rgba(255, 244, 255, 0.96)' : 'rgba(255, 255, 255, 0.92)';
+      ctx.shadowColor = pick.special === SPECIAL_BOMB ? 'rgba(255, 90, 150, 0.95)' : (pick.special === SPECIAL_RAINBOW ? 'rgba(255, 150, 235, 0.95)' : 'rgba(255, 200, 110, 0.95)');
+      ctx.shadowBlur = pick.special ? 10 : 7;
+      ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x, botY); ctx.stroke();
+      ctx.setLineDash([]); ctx.shadowBlur = 0;
+      // landing marker
+      var mk = 0.85 + 0.15 * Math.sin(time * 5);
+      ctx.fillStyle = pick.special ? 'rgba(255, 220, 245, 0.42)' : 'rgba(255, 240, 205, 0.36)';
+      ctx.beginPath(); ctx.ellipse(x, geo.y1 - 4.5 * scale, vr * 0.88 * mk, 4.6 * scale, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'; ctx.lineWidth = 1.3; ctx.stroke();
+      ctx.restore();
+    }
 
     if (!img) return;
     drawCat({ level: pick.level, special: pick.special, vr: vr, img: img, phase: 1.3, hx: x, hy: hy }, true);
@@ -2610,6 +3166,38 @@
     ctx.restore();
   }
 
+  /* ❄️ 쿨 젤리 · ✨ 피버 상태 오버레이 (유리통 안쪽 색조) */
+  function drawStatusOverlays() {
+    if (!geo || state !== 'playing') return;
+    var g = geo;
+    ctx.save();
+    ctx.beginPath(); rrPath(ctx, g.x0, g.y0, g.innerW, g.innerH, g.cornerInner); ctx.clip();
+    if (chillActive()) {
+      var left = clamp((chillUntil - time) / SPECIAL_CFG.chillDuration, 0, 1);
+      var cg = ctx.createLinearGradient(0, g.y0, 0, g.y1);
+      cg.addColorStop(0, 'rgba(170,235,255,' + (0.13 + 0.10 * left).toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(120,200,255,0.05)');
+      ctx.fillStyle = cg; ctx.fillRect(g.x0, g.y0, g.innerW, g.innerH);
+      ctx.strokeStyle = 'rgba(200,245,255,' + (0.5 + 0.3 * Math.sin(time * 5)).toFixed(3) + ')';
+      ctx.lineWidth = 3 * g.scale;
+      ctx.strokeRect(g.x0 + 2, g.y0 + 2, g.innerW - 4, g.innerH - 4);
+      ctx.font = (15 * clamp(g.base, 0.9, 1.2)) + 'px ' + FONT;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      var ctxt = tr('chillBadge') + ' ' + Math.ceil(Math.max(0, chillUntil - time)) + 's';
+      ctx.strokeText(ctxt, g.x0 + 12 * g.scale, g.y0 + 10 * g.scale);
+      ctx.fillStyle = 'rgba(20,90,120,0.95)';
+      ctx.fillText(ctxt, g.x0 + 12 * g.scale, g.y0 + 10 * g.scale);
+    }
+    if (feverActive()) {
+      var fg = ctx.createRadialGradient((g.x0 + g.x1) / 2, g.y0 + g.innerH * 0.4, g.innerW * 0.2, (g.x0 + g.x1) / 2, g.y0 + g.innerH * 0.45, g.innerW * 0.85);
+      fg.addColorStop(0, 'rgba(255,235,140,0)');
+      fg.addColorStop(1, 'rgba(255,215,80,' + (0.16 + 0.06 * Math.sin(time * 8)).toFixed(3) + ')');
+      ctx.fillStyle = fg; ctx.fillRect(g.x0, g.y0, g.innerW, g.innerH);
+    }
+    ctx.restore();
+  }
+
   /* ---------------- main render ---------------- */
   function render() {
     if (!ctx || !geo) return;
@@ -2632,6 +3220,7 @@
     drawGlassBack();
     drawCats();
     drawDangerZone();
+    drawStatusOverlays();
     drawFrame();
     drawGlassFront();
     if (shakeAnimT > 0) drawShakePaw(so);
@@ -2807,12 +3396,15 @@
     els.stageBannerKicker = document.getElementById('stageBannerKicker');
     els.stageBannerName = document.getElementById('stageBannerName');
     els.stageBannerUnlock = document.getElementById('stageBannerUnlock');
+    els.stageBannerGuide = document.getElementById('stageBannerGuide');
     els.stageBannerTheme = document.getElementById('stageBannerTheme');
     els.goStage = document.getElementById('goStage');
     els.shakeBtn = document.getElementById('shakeBtn');
     els.shakeIco = document.getElementById('shakeIco');
     els.shakeLabel = document.getElementById('shakeLabel');
     els.shakeCount = document.getElementById('shakeCount');
+    els.feverBadge = document.getElementById('feverBadge');
+    els.feverTime = document.getElementById('feverTime');
   }
 
   function buildDex() {
@@ -2865,12 +3457,12 @@
       if (cb) cb();
     };
     im.onerror = function () { SPECIAL_SPRITES[kind] = null; if (cb) cb(); };
-    im.src = kind === SPECIAL_RAINBOW ? 'assets/mochi-rainbow.png' : 'assets/mochi-bomb.png';
+    im.src = SPECIAL_SPRITE_SRC[kind] || SPECIAL_SPRITE_SRC[1];
   }
 
   function loadSprites() {
     var gateTheme = animalThemeForStage(activeStage());
-    var gateLeft = 3;                     // 시작 테마 세트 1콜백 + 🌈💣 스페셜 2콜백
+    var gateLeft = 1 + SPECIAL_COUNT;     // 시작 테마 세트 1콜백 + 6종 스페셜 콜백
     function gateDone() {
       if (--gateLeft === 0) {
         spritesReady = true;
@@ -2894,8 +3486,7 @@
         });
       })(THEME_CYCLE[t]);
     }
-    loadSpecialSprite(SPECIAL_RAINBOW, gateDone);
-    loadSpecialSprite(SPECIAL_BOMB, gateDone);
+    for (var spk = 1; spk <= SPECIAL_COUNT; spk++) loadSpecialSprite(spk, gateDone);
     // warm the background image cache for every stage
     for (var b = 0; b < BG_SRC.length; b++) {
       (function (src) { var bg = new Image(); bg.src = src; })(BG_SRC[b]);
@@ -3030,13 +3621,22 @@
           specialStats: {
             spawned: specialStats.spawned, rainbowMerges: specialStats.rainbowMerges, jokerDuo: specialStats.jokerDuo,
             kingEvolve: specialStats.kingEvolve, bombExplosions: specialStats.bombExplosions, bombKills: specialStats.bombKills,
-            bombProtected: specialStats.bombProtected, specialBonus: specialStats.specialBonus
+            bombProtected: specialStats.bombProtected, specialBonus: specialStats.specialBonus,
+            magnetPulls: specialStats.magnetPulls, magnetPairs: specialStats.magnetPairs,
+            feverTriggers: specialStats.feverTriggers, feverMerges: specialStats.feverMerges,
+            hammerBonks: specialStats.hammerBonks, hammerBigs: specialStats.hammerBigs, hammerJumpTotal: specialStats.hammerJumpTotal,
+            chillTriggers: specialStats.chillTriggers
           },
+          fever: { active: feverActive(), left: +Math.max(0, feverUntil - time).toFixed(2), mult: feverMult(), count: feverCount, badgeShown: feverBadgeShown, badgeText: els.feverBadge ? els.feverBadge.textContent : '' },
+          chill: { active: chillActive(), left: +Math.max(0, chillUntil - time).toFixed(2), count: chillCount, scale: SPECIAL_CFG.chillScale },
           specials: cats.filter(function (c) { return !c.consumed && c.special; }).map(function (c) {
             return { special: c.special, kind: SPECIAL_KINDS[c.special], x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), fuse: !!c.fuseStarted, fuseLeft: c.fuseStarted ? +(c.fuseEnd - time).toFixed(2) : null };
           }),
           unlockLine: els.stageBannerUnlock ? els.stageBannerUnlock.textContent : '',
           unlockShown: !!(els.stageBannerUnlock && els.stageBannerUnlock.classList.contains('show')),
+          guideLine: els.stageBannerGuide ? els.stageBannerGuide.textContent : '',
+          guideLineShown: !!(els.stageBannerGuide && els.stageBannerGuide.classList.contains('show')),
+          guideOn: guideEnabled(),
           themeLine: els.stageBannerTheme ? els.stageBannerTheme.textContent : '',
           themeLineShown: !!(els.stageBannerTheme && els.stageBannerTheme.classList.contains('show')),
           nextOrbClass: els.nextOrb ? els.nextOrb.className : '',
@@ -3049,6 +3649,7 @@
           maxStageEver: maxStageEver, forcedStage: forcedStage, bgStage: bgShownStage,
           stageClearLock: stageClearLock, clearPending: clearQueue.length, clearBonus: clearBonusTotal, grandMaster: grandMaster,
           shakesLeft: shakesLeft, shakesTotal: shakesTotal, shakeCooldown: +shakeCooldown.toFixed(2), shakeAnimT: +shakeAnimT.toFixed(2), adBusy: adBusy, adsPaused: adsPaused,
+          shakeDangerFree: +Math.max(0, shakeDangerFreeUntil - time).toFixed(2),
           shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
           motion: {
             supported: typeof window.DeviceMotionEvent !== 'undefined', permission: motionPermission, asked: motionAsked,
@@ -3061,7 +3662,10 @@
           stageFill: els.stageFill ? els.stageFill.style.width : '',
           stageBannerShown: !!(els.stageBanner && els.stageBanner.classList.contains('show')),
           cats: cats.filter(function (c) { return !c.consumed; }).map(function (c) {
-            return { level: c.level, special: c.special, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), fuse: !!c.fuseStarted, img: (c.img && c.img.src) ? String(c.img.src).split('/').pop() : '' };
+            return { level: c.level, special: c.special, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), pr: Math.round(c.pr), vr: Math.round(c.vr),
+              angle: +(c.body.angle % TAU).toFixed(3), angleRaw: +c.body.angle.toFixed(3), angVel: +c.body.angularVelocity.toFixed(3), speed: +c.body.speed.toFixed(2), chilled: !!c._chilled,
+              rest: +c.body.restitution.toFixed(3), fr: +c.body.friction.toFixed(3),
+              fuse: !!c.fuseStarted, img: (c.img && c.img.src) ? String(c.img.src).split('/').pop() : '' };
           }),
           geo: {
             x0: Math.round(g.x0 || 0), x1: Math.round(g.x1 || 0), y0: Math.round(g.y0 || 0), y1: Math.round(g.y1 || 0),
@@ -3089,19 +3693,19 @@
       },
       dropSpecial: function (kind, x) {
         if (state !== 'playing') return false;
-        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        var sp = specialIdFromKind(kind) || SPECIAL_RAINBOW;
         currentPick = { level: 0, special: sp };
         aimX = clampAim(x == null ? (geo.x0 + geo.x1) / 2 : x, currentPick);
         cooldown = 0;
         return dropCurrent();
       },
       spawnSpecial: function (kind, x, y) {
-        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        var sp = specialIdFromKind(kind) || SPECIAL_RAINBOW;
         var c = addCat(0, x == null ? (geo.x0 + geo.x1) / 2 : x, y == null ? geo.y0 + 60 : y, { special: sp });
-        return { special: c.special, r: Math.round(c.pr) };
+        return { special: c.special, kind: SPECIAL_KINDS[c.special], r: Math.round(c.pr) };
       },
       pinSpecial: function (kind, x, y) {
-        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        var sp = specialIdFromKind(kind) || SPECIAL_RAINBOW;
         var c = addCat(0, x == null ? (geo.x0 + geo.x1) / 2 : x, y == null ? geo.dangerY - 18 : y, { special: sp });
         M.Body.setStatic(c.body, true);
         c.born = time - 10;
@@ -3117,9 +3721,11 @@
         updateHud();
       },
       setNextSpecial: function (kind) {
-        nextPick = { level: 0, special: (kind === 'rainbow' || kind === 'joker' || kind === SPECIAL_RAINBOW) ? SPECIAL_RAINBOW : SPECIAL_BOMB };
+        nextPick = { level: 0, special: specialIdFromKind(kind) || SPECIAL_RAINBOW };
         updateHud();
       },
+      showBanner: function (n) { showStageBanner(clamp(n | 0, 1, STAGE_COUNT), false, false); return els.stageBannerUnlock ? els.stageBannerUnlock.textContent : ''; },
+      specialConfig: function (s) { return specialConfig(s == null ? activeStage() : s); },
       setTheme: function (id) { setAnimalTheme(id, {}); return currentTheme; },
       spawn: function (level, x, y) {
         var c = addCat(clamp(level | 0, 1, LEVELS), x, y == null ? geo.y0 + 60 : y, { drop: true });

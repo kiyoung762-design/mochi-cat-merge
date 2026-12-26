@@ -16,6 +16,8 @@ window.MochiAds = (function () {
   var CONFIG = {
     REWARDED_AD_MODE: 'preview',   // 'preview' (웹 체험용 미리보기) | 'admob' (Google Play 래퍼)
     REWARDED_AD_UNIT_ID: '',       // AdMob 보상형 광고 단위 ID (예: 'ca-app-pub-xxxx/yyyy')
+    BANNER_AD_MODE: 'preview',     // 'preview' (다온소프트 자체 한 줄 안내 슬롯) | 'admob' (네이티브 배너) | 'off' (완전 숨김)
+    BANNER_AD_UNIT_ID: '',         // AdMob 배너 광고 단위 ID (네이티브 출시 시 여기만 교체)
     PREVIEW_SECONDS: 3,            // 웹 미리보기 재생 시간 (스킵 불가)
     NATIVE_TIMEOUT_MS: 45000       // AdMob 응답 안전 타임아웃
   };
@@ -96,6 +98,45 @@ window.MochiAds = (function () {
     return true;
   }
 
+  /* ============================================================
+     하단 한 줄 배너 슬롯 — #ad-banner-slot
+     • preview: 다온소프트 자체 안내 플레이스홀더(타사 브랜드·가짜 광고 0, 닫기 × 없음)
+     • admob  : window.MochiAdMob.showBanner(BANNER_AD_UNIT_ID) 브릿지 호출 (없으면 정직한 preview 폴백)
+     • off    : 슬롯 완전 숨김
+     ============================================================ */
+  function initBanner() {
+    var slot = document.getElementById('ad-banner-slot');
+    if (!slot) return false;
+    var mode = CONFIG.BANNER_AD_MODE || 'preview';
+    slot.setAttribute('data-mode', mode);
+    slot.classList.toggle('native', false);
+    if (mode === 'off') {
+      slot.setAttribute('aria-hidden', 'true');
+      return false;
+    }
+    slot.setAttribute('aria-hidden', 'false');
+    var note = slot.querySelector('.ad-banner-note');
+    if (note) note.textContent = t('adBannerSlot');
+    if (mode === 'admob') {
+      var bridge = window.MochiAdMob || window.AndroidBannerAd || null;
+      if (bridge && typeof bridge.showBanner === 'function') {
+        try {
+          bridge.showBanner(CONFIG.BANNER_AD_UNIT_ID);
+          slot.classList.add('native');
+          if (note) note.style.display = 'none';
+          return true;
+        } catch (e) { slot.classList.remove('native'); if (note) note.style.display = ''; }
+      }
+      // 네이티브 브리지가 없는 일반 웹 브라우저 → 정직한 미리보기 플레이스홀더로 폴백
+    }
+    return true;
+  }
+  function bootBanner() {
+    try { initBanner(); } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootBanner);
+  else bootBanner();
+
   /* 보상형 광고를 재생한다. 시청 완료 시 onReward() → 이어서 onClose(true).
      실패/중단 시 onClose(false)만 호출된다. 이미 재생 중이면 false 반환. */
   function showRewardedAd(onReward, onClose) {
@@ -130,6 +171,7 @@ window.MochiAds = (function () {
   return {
     CONFIG: CONFIG,
     showRewardedAd: showRewardedAd,
+    initBanner: initBanner,
     isBusy: function () { return busy; },
     _onNativeResult: onNativeResult,
     _previewSeconds: function () { return CONFIG.PREVIEW_SECONDS; }
