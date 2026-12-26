@@ -138,6 +138,30 @@
     bell(1318.51, t + 0.085, 0.32, 0.13, 0.8);
   }
 
+  function shake() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    // 🐾 paw grab chime + five sloshing wobbles (찰랑찰랑)
+    bell(1046.5, t, 0.2, 0.1, 0.8);
+    bell(1567.98, t + 0.04, 0.18, 0.07, 0.7);
+    for (var i = 0; i < 5; i++) {
+      noise(t + i * 0.17, 0.13, 0.11, 520 + (i % 2) * 260);
+      tone('sine', 320 + (i % 2) * 50, 180, t + i * 0.17, 0.15, 0.1);
+    }
+    bell(1318.51, t + 0.72, 0.24, 0.09, 0.8);
+  }
+
+  function clearPop(i) {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    var idx = Math.max(0, Math.min(SCALE.length - 1, (i || 0)));
+    var f = SCALE[idx] * 1.5;
+    // cute "팡!" pop — rises in pitch as the wave of mochi pops
+    tone('sine', f * 0.55, f * 1.45, t, 0.09, 0.22);
+    bell(f, t + 0.012, 0.26, 0.16, 1.0);
+    noise(t, 0.05, 0.055, 1900);
+  }
+
   function grand() {
     if (!ready()) return;
     var t = ctx.currentTime + 0.01;
@@ -148,6 +172,19 @@
     // sparkle dust
     for (var k = 0; k < 8; k++) {
       bell(1568 + Math.random() * 1400, t + 0.7 + Math.random() * 0.55, 0.22, 0.05, 0.5);
+    }
+  }
+
+  function stageUp() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    // bright rising sparkle arpeggio — distinct from the longer grand fanfare
+    var notes = [659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    for (var i = 0; i < notes.length; i++) bell(notes[i], t + i * 0.075, 0.5, 0.2, 1.0);
+    bell(2093.0, t + 0.42, 0.7, 0.14, 0.8);
+    bell(1046.5, t + 0.42, 0.85, 0.12, 0.6);
+    for (var k = 0; k < 5; k++) {
+      bell(1800 + Math.random() * 900, t + 0.5 + Math.random() * 0.4, 0.2, 0.04, 0.5);
     }
   }
 
@@ -294,6 +331,9 @@
     merge: merge,
     unlockCat: unlockCat,
     grand: grand,
+    shake: shake,
+    clearPop: clearPop,
+    stageUp: stageUp,
     gameover: gameover,
     initBgm: initBgm,
     setBgmOn: setBgmOn,

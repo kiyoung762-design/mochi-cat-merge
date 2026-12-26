@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <title>모찌 캣 머지 — 떡고양이 합치기 퍼즐 | DAONSOFT</title>
-  <meta name="description" content="모찌 캣 머지(Mochi Cat Merge) — 11단계 떡고양이를 합쳐 그랜드 왕모찌를 만드는 쫀득한 물리 퍼즐 게임. 100% 무료, 광고 0, 가입 0. © DAONSOFT">
+  <meta name="description" content="모찌 캣 머지(Mochi Cat Merge) — 11단계 떡고양이를 합쳐 그랜드 왕모찌를 만드는 쫀득한 물리 퍼즐 게임. 20단계 스테이지 · 100% 무료 · 가입 0 · 광고는 선택. © DAONSOFT">
   <meta name="theme-color" content="#f4dfc0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DAONSOFT">
   <meta property="og:title" content="🐱 모찌 캣 머지 — MOCHI CAT MERGE">
-  <meta property="og:description" content="떡고양이를 합쳐 그랜드 왕모찌를 만들어요! 11단계 쫀득한 물리 퍼즐 · 100% 무료 · 광고 0 · 가입 0">
+  <meta property="og:description" content="떡고양이를 합쳐 그랜드 왕모찌를 만들어요! 11단계 쫀득한 물리 퍼즐 · 20단계 스테이지 · 100% 무료 · 가입 0 · 광고는 선택">
   <meta property="og:url" content="https://kiyoung762-design.github.io/mochi-cat-merge/">
   <meta property="og:image" content="https://kiyoung762-design.github.io/mochi-cat-merge/assets/og-mochi.png">
   <meta property="og:image:width" content="1200">
@@ -27,13 +27,19 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261226">
+  <link rel="stylesheet" href="styles.css?v=20261226c">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20261226" defer></script>
-  <script src="js/audio.js?v=20261226" defer></script>
-  <script src="js/game.js?v=20261226" defer></script>
+  <script src="js/i18n.js?v=20261226c" defer></script>
+  <script src="js/audio.js?v=20261226c" defer></script>
+  <script src="js/ads.js?v=20261226c" defer></script>
+  <script src="js/game.js?v=20261226c" defer></script>
 </head>
 <body>
+  <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
+  <div class="bg-stack" id="bgStack" aria-hidden="true">
+    <div class="bg-layer" id="bgA"></div>
+    <div class="bg-layer" id="bgB"></div>
+  </div>
   <div class="app title-mode" id="app">
 
     <!-- 상단 바 -->
@@ -64,13 +70,17 @@
 
     <!-- 점수 · 다음 고양이 -->
     <div class="hud">
-      <div class="score-card">
+      <div class="score-card" id="scoreCard" data-stage="1">
         <div class="score-main">
           <span class="hud-label" data-i18n="score">점수</span>
           <strong id="score" class="score-num">0</strong>
-        </div>
-        <div class="best-line">
           <span class="best-chip"><span class="best-star" aria-hidden="true">★</span> <span data-i18n="best">최고</span> <b id="best">0</b></span>
+        </div>
+        <div class="stage-row" id="stageRow" data-stage="1">
+          <span class="stage-badge" id="stageBadge" data-stage="1">STAGE 1</span>
+          <span class="stage-name" id="stageName">햇살 베이커리</span>
+          <span class="stage-gauge" aria-hidden="true"><i id="stageFill"></i></span>
+          <span class="stage-count" id="stageCount">0 / 10,000</span>
         </div>
       </div>
       <div class="next-card">
@@ -91,17 +101,28 @@
       <div class="grand-banner" id="grandBanner" aria-live="polite"><span>그랜드 왕모찌 탄생!!</span></div>
     </main>
 
+    <!-- 스테이지 업 축하 배너 (10,000점 돌파 순간) -->
+    <div class="stage-banner" id="stageBanner" aria-live="polite" data-stage="1">
+      <span class="stage-banner-kicker" id="stageBannerKicker">STAGE 2!</span>
+      <span class="stage-banner-name" id="stageBannerName">노을 디저트 카페</span>
+    </div>
+
     <!-- 진화 도감 미니 바 -->
     <section class="dex" aria-label="Evolution dex">
       <div class="dex-head">
         <span class="dex-title" data-i18n="dex">진화 도감</span>
+        <button type="button" id="shakeBtn" class="skill-btn" aria-label="흔들기" title="흔들기">
+          <span class="skill-paw" id="shakeIco" aria-hidden="true">🐾</span>
+          <span class="skill-label" id="shakeLabel">흔들기</span>
+          <span class="shake-count" id="shakeCount" aria-hidden="true">1</span>
+        </button>
         <span class="dex-progress"><b id="dexCount">0</b> / 11</span>
       </div>
       <div class="dex-strip" id="dexStrip"></div>
     </section>
 
     <footer class="footer">
-      <span data-i18n="free">100% 무료 · 광고 0 · 가입 0</span>
+      <span data-i18n="free">100% 무료 · 가입 0 · 광고는 선택</span>
       <span class="foot-sep" aria-hidden="true">·</span>
       <span>© DAONSOFT</span>
     </footer>
@@ -138,7 +159,28 @@
             <b id="goBest">0</b>
           </div>
         </div>
+        <div class="go-stage" id="goStage">STAGE 1 · 햇살 베이커리</div>
         <button type="button" id="againBtn" class="btn-start" data-i18n="again">다시 하기</button>
+      </div>
+    </div>
+
+    <!-- 보상형 광고 (웹 체험용 미리보기 · 추후 AdMob) -->
+    <div class="overlay ad-overlay" id="adOverlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="adTitle">
+      <div class="ad-card" id="adCard">
+        <div class="ad-top">
+          <span class="ad-brand">🐾 MOCHI CAT MERGE</span>
+          <span class="ad-tag" data-i18n="adBadge">다온소프트 자체 안내 · 미리보기</span>
+        </div>
+        <div class="ad-stage" aria-hidden="true">
+          <img class="ad-cat ad-cat-a" src="assets/cat-07.png" alt="">
+          <img class="ad-cat ad-cat-b" src="assets/cat-11.png" alt="">
+          <span class="ad-paw">🐾</span>
+        </div>
+        <h2 class="ad-title" id="adTitle" data-i18n="adPlaying">광고 재생 중... (3초)</h2>
+        <p class="ad-desc" data-i18n="adDesc">잠시만 기다려 주세요! 광고가 끝나면 🐾 흔들기가 바로 발동돼요.</p>
+        <div class="ad-bar"><i id="adBar"></i></div>
+        <div class="ad-count"><b id="adCount">3</b></div>
+        <p class="ad-note" data-i18n="adNote">웹 체험용 미리보기 · 추후 AdMob 연동</p>
       </div>
     </div>
 
