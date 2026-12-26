@@ -154,6 +154,24 @@
   var BOMB_PROTECT_BONUS = [260, 400]; // 폭발 반경 안 Lv10 / Lv11 대왕 모찌 — 보호 + 큰 점수
   var SHAKE_DANGER_PAUSE = 2.2;     // 🐾 흔들기 직후 위험 타이머 정지 시간(초)
 
+  /* 🍡 "톡 튕겨 기우뚱" — 떨어지면 한 번 살짝 튕겨 15~45° 기울어 눕고 1.5초 안에 정지 (제자리 헛돎·팽이 회전 0) */
+  var SPIN_REL_MIN = 2.2;           // 이보다 약한 접촉(밀림·jitter)에는 회전 토크 0
+  var SPIN_MAX = 0.10;              // rad/step — 회전 각속도 상한 (≈6 rad/s)
+  var SPIN_COOLDOWN = 0.18;         // 초 — 한 모찌가 잇달아 회전 토크를 받지 않게
+  var SPIN_TAU = 0.12;              // 초 — 각속도 지수 감쇠 시상수 (1.5초 안에 완전 정지)
+  var SPIN_ANGLE_CAP = 0.85;        // rad (≈49°) — 한 마리가 기우뚱 넘어지는 최대 누적 각도
+  var CAT_FRICTION_MIN = 0.35, CAT_FRICTION_MAX = 0.45;
+  var CAT_REST_MIN = 0.14, CAT_REST_MAX = 0.22;
+  var CAT_AIR_DRAG = 0.008;
+  var WALL_FRICTION = 0.4, WALL_RESTITUTION = 0.1;
+
+  /* 🔨 거대 황금 뿅망치 — 휘익! 쿵!! 가로 두 줄 폭발 */
+  var HAMMER_SWING = 0.16;          // 초 — 망치가 내려찍기까지 (휘익!)
+  var HAMMER_FX_DUR = 0.85;         // 초 — 망치 연출 전체 길이
+  var HAMMER_BAND_K = 1.1;          // 착탄 y 기준 ±1.1 × 평균 모찌 지름 = 두 줄 높이
+  var HAMMER_KILL_BASE = 60;        // 일반 모찌(Lv1~9) 1마리당 보너스 = 60 × Lv (+60, +120 …)
+  var HAMMER_KING_BONUS = [300, 500]; // Lv10 / Lv11 대왕 모찌 — 안전 보호 + 큰 보너스
+
   /* ---------------- ANIMAL THEMES — 2 STAGE마다 다른 동물 세트 ---------------- */
   // 새 동물 세트 추가법:
   //   1) assets/animals/<id>/<id>-01.png ~ <id>-11.png (투명 PNG 440px) 넣기
@@ -241,8 +259,11 @@
   var forcedSpawn = 0;           // ?spawn=rainbow|bomb|magnet|star|hammer|ice (디버그 전용 · UI 미노출)
   var specialStats = {
     spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0,
-    magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, chillTriggers: 0
+    magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, hammerKills: 0, hammerProtected: 0, chillTriggers: 0
   };
+  var hammerFx = [];             // 🔨 거대 뿅망치 연출 { t0, tx, ty, band, dur, hit, done }
+  var hammerPending = [];        // 착탄 예약 (휘익! 낙하가 끝나면 쿵!! 폭발)
+  var lastHammer = null;         // 마지막 망치 착탄 결과 (스냅샷/검증용)
   var feverUntil = 0, feverCount = 0, feverBadgeShown = false, feverBadgeSec = -1;
   var chillUntil = 0, chillCount = 0, feverDustAcc = 0;
   var shakeDangerFreeUntil = 0;
@@ -535,7 +556,7 @@
     for (var i = 0; i < walls.length; i++) M.Composite.remove(world, walls[i]);
     walls = [];
     var t = 90;
-    var opts = { isStatic: true, friction: 0.1, frictionStatic: 0.12, restitution: 0.06, label: 'wall' };
+    var opts = { isStatic: true, friction: WALL_FRICTION, frictionStatic: 0.5, restitution: WALL_RESTITUTION, label: 'wall' };
     var midY = (geo.y0 + geo.y1) / 2;
     var tall = geo.innerH + 500;
     walls.push(M.Bodies.rectangle(geo.x0 - t / 2, midY, t, tall, opts));
@@ -544,12 +565,24 @@
     for (var j = 0; j < walls.length; j++) M.Composite.add(world, walls[j]);
   }
 
-  /* 🍡 부딪히는 순간 진짜 회전 — 충돌 법선·상대 가로 위치(dx = bodyB.x − bodyA.x)에 비례한 각속도.
-     모찌끼리는 맞물려 서로 반대 방향으로 빙글, 벽·바닥은 구르는 방향으로 데굴데굴. (쿨 젤리 중엔 최소화) */
+  /* 🍡 "한 번 톡 튕겨 기우뚱" — 진짜 낙하·충돌(상대 속도 rel ≥ 2.2)일 때만 아주 약한 회전 토크를 1회.
+     모찌가 제자리에서 헛돌거나 400° 팽이처럼 도는 현상은 0 — 최대 각속도 SPIN_MAX(0.10 rad/step),
+     누적 각도 SPIN_ANGLE_CAP(≈49°)을 넘지 않고, 매 스텝 지수 감쇠로 1.5초 안에 완전히 멈춘다.
+     (약한 접촉·밀림·jitter에는 토크가 아예 걸리지 않는다. 쿨 젤리 중엔 8%만.) */
+  function spinBody(cat, body, w) {
+    if (!cat || !body || !w) return;
+    if (time - (cat._lastSpinAt == null ? -99 : cat._lastSpinAt) < SPIN_COOLDOWN) return;   // 쿨타임 — 충돌 1회당 한 번만
+    if (cat.level >= LEVELS - 1) w *= 0.45;                                                 // Lv10·Lv11 대왕은 더 묵직하게
+    var budget = cat._spinBudget == null ? SPIN_ANGLE_CAP : cat._spinBudget;
+    var cap = SPIN_MAX * clamp(budget / 0.22, 0.12, 1);                                     // 남은 기우뚱 예산만큼만
+    var nv = clamp((body.angularVelocity || 0) + w, -cap, cap);
+    cat._lastSpinAt = time;
+    M.Body.setAngularVelocity(body, nv);
+  }
+
   function applyCollisionSpin(ca, cb, ba, bb, rel) {
-    if (!geo || rel < 0.6) return;
-    var power = clamp(rel, 0, 14);
-    var strength = clamp(power / 7, 0, 1.4);
+    if (!geo || rel < SPIN_REL_MIN) return;                    // 진짜 낙하·충돌 충격만 (약한 접촉·jitter 0)
+    var strength = clamp((rel - SPIN_REL_MIN) / 5, 0.12, 1);   // rel 2.2 → 0.12 · 7.2 이상 → 1 (떨어질수록 많이 기우뚱)
     var dx = bb.position.x - ba.position.x;
     var dy = bb.position.y - ba.position.y;
     var dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
@@ -560,12 +593,12 @@
     if (ca && !ca.consumed && cb && !cb.consumed) {
       var rSum = Math.max(8, (ba.circleRadius || 12) + (bb.circleRadius || 12));
       var offset = clamp(dx / rSum, -1, 1);                   // 상대 가로 위치 — 어깨에 비스듬히 맞은 정도
-      var wA = clamp((-offset) * 1.4 + clamp(tanV / 6, -1, 1) * 0.5, -1.5, 1.5) * strength * 0.095;
-      var wB = -wA;                                           // 맞물린 두 모찌는 반대로 돈다
+      var wA = clamp((-offset) * 1.0 + clamp(tanV / 6, -1, 1) * 0.35, -1, 1) * strength * SPIN_MAX;
+      var wB = -wA;                                           // 맞물린 두 모찌는 반대로 살짝 기운다
       if (ca._chilled) wA *= 0.08;
       if (cb._chilled) wB *= 0.08;
-      M.Body.setAngularVelocity(ba, clamp(ba.angularVelocity + wA, -0.6, 0.6));
-      M.Body.setAngularVelocity(bb, clamp(bb.angularVelocity + wB, -0.6, 0.6));
+      spinBody(ca, ba, wA);
+      spinBody(cb, bb, wB);
     } else if (ca || cb) {
       var cat = ca || cb, body = ca ? ba : bb, other = ca ? bb : ba;
       if (cat._chilled) return;
@@ -573,17 +606,34 @@
       var r = Math.max(8, body.circleRadius || 12);
       var v = body.velocity;
       var spin = 0;
-      if (wi === 2) spin = (v.x / r) * 0.9;                    // 바닥 — 굴러가는 방향
-      else if (wi === 0) spin = (v.y / r) * 0.9;               // 왼쪽 벽
-      else if (wi === 1) spin = -(v.y / r) * 0.9;              // 오른쪽 벽
-      else spin = offsetFallbackSpin(dx, r, strength);
-      if (spin) {
-        spin = clamp(spin, -0.3, 0.3);
-        M.Body.setAngularVelocity(body, clamp(body.angularVelocity + spin, -0.6, 0.6));
-      }
+      if (wi === 2) spin = clamp((v.x / r) * 0.8, -1, 1);       // 바닥 — 떨어져 온 가로 방향으로 살짝 기우뚱
+      else if (wi === 0) spin = clamp((v.y / r) * 0.8, -1, 1);  // 왼쪽 벽
+      else if (wi === 1) spin = clamp(-(v.y / r) * 0.8, -1, 1); // 오른쪽 벽
+      if (spin) spinBody(cat, body, spin * strength * SPIN_MAX);
     }
   }
-  function offsetFallbackSpin(dx, r, strength) { return clamp(dx / (r * 2), -1, 1) * 0.2 * strength; }
+
+  /* 매 물리 스텝: 각속도 지수 감쇠(시상수 SPIN_TAU) + 누적 각도 예산 소진 시 브레이크 + 거의 멈춘 모찌 정지 스냅 */
+  function dampCatRotation(dt) {
+    var decay = Math.exp(-dt / SPIN_TAU);
+    for (var i = 0; i < cats.length; i++) {
+      var c = cats[i];
+      if (c.consumed) continue;
+      var b = c.body;
+      if (!b || b.isStatic) continue;
+      if (c._spinBudget == null) c._spinBudget = SPIN_ANGLE_CAP;
+      var da = b.angle - b.anglePrev;                         // 이번 스텝 실제로 돈 각도(rad)
+      if (da) c._spinBudget = Math.max(0, c._spinBudget - Math.abs(da));
+      var av = b.angularVelocity || 0;
+      if (!av) continue;
+      var brake = clamp(c._spinBudget / 0.12, 0, 1);          // 예산이 바닥나면 부드럽게 멈춤
+      av *= brake * decay;
+      if (Math.abs(av) > SPIN_MAX) av = av > 0 ? SPIN_MAX : -SPIN_MAX;
+      if (Math.abs(av) < 0.0022 && b.speed < 0.45) av = 0;    // 거의 멈춘 모찌는 깔끔하게 정지 스냅
+      if (Math.abs(av) < 0.0004) av = 0;
+      if (av !== b.angularVelocity) M.Body.setAngularVelocity(b, av);
+    }
+  }
 
   function onCollisionStart(evt) {
     var pairs = evt.pairs || [];
@@ -600,6 +650,9 @@
       // ✨ 피버 별 모찌 — 닿으면 15초간 합체 점수 ×2 FEVER!
       if (ca && !ca.consumed && ca.special === SPECIAL_STAR) triggerFever(ca);
       if (cb && !cb.consumed && cb.special === SPECIAL_STAR) triggerFever(cb);
+      // 🔨 거대 황금 뿅망치 — 바닥·벽·다른 모찌에 닿으면 휘익! 쿵!! (두 줄 폭발)
+      if (ca && !ca.consumed && ca.special === SPECIAL_HAMMER) triggerBigHammer(ca, cb && !cb.consumed ? cb : null, p);
+      if (cb && !cb.consumed && cb.special === SPECIAL_HAMMER) triggerBigHammer(cb, ca && !ca.consumed ? ca : null, p);
       if (ca && ca.consumed) ca = null;
       if (cb && cb.consumed) cb = null;
       if (!ca && !cb) continue;
@@ -635,11 +688,12 @@
     var sizeLevel = special ? SPECIAL_SIZE[special] : level;
     var pr = physRadius(sizeLevel), vr = visualRadius(sizeLevel);
     // 🍡 데구르르 뒹구는 떡고양이 — 낮은 마찰(0.06~0.14)로 어깨·벽에 닿으면 톡 굴러 떨어지고, 쫀득한 젤리 반발(0.18~0.28)
+    // 🍡 "한 번 튕겨 기우뚱" — 적당한 마찰(0.35~0.45)·부드러운 반발(0.14~0.22)로 미끄러지지 않고 뎅그르 눕는다
     var body = M.Bodies.circle(x, y, pr, {
-      restitution: rand(0.18, 0.28),
-      friction: rand(0.06, 0.14),
-      frictionStatic: 0.1,
-      frictionAir: 0.0022,
+      restitution: rand(CAT_REST_MIN, CAT_REST_MAX),
+      friction: rand(CAT_FRICTION_MIN, CAT_FRICTION_MAX),
+      frictionStatic: 0.5,
+      frictionAir: CAT_AIR_DRAG,
       density: 0.001,
       slop: 0.02,
       label: 'cat'
@@ -657,7 +711,7 @@
       phase: Math.random() * TAU,
       sq: { s: opts.pop ? -0.26 : 0, v: 0 },
       fuseStarted: false, fuseAt: 0, fuseEnd: 0, fuseDur: BOMB_FUSE_TIME,
-      _chilled: false, _chillOrig: null, visRot: 0
+      _chilled: false, _chillOrig: null, _lastSpinAt: -99, _spinBudget: SPIN_ANGLE_CAP
     };
     cats.push(cat);
     catByBody.set(body.id, cat);
@@ -734,9 +788,10 @@
     mergesCount = 0; dropsCount = 0; maxLevel = 0;
     specialStats = {
       spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0,
-      magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, chillTriggers: 0
+      magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, hammerKills: 0, hammerProtected: 0, chillTriggers: 0
     };
     feverUntil = 0; feverCount = 0; chillUntil = 0; chillCount = 0; feverDustAcc = 0;
+    hammerFx = []; hammerPending = []; lastHammer = null;
     shakeDangerFreeUntil = 0;
     magnetLocks = [];
     stage = forcedStage || 1;
@@ -1566,7 +1621,8 @@
     // 🧲 자석 모찌 — 반경 안 같은 레벨 짝꿍 쌍을 쫙! 끌어당김
     if (sa === SPECIAL_MAGNET || sb === SPECIAL_MAGNET) { fireMagnet(sa === SPECIAL_MAGNET ? a : b); return true; }
     // 🔨 뿅망치 모찌 — 닿는 첫 모찌를 콩! +2단계 점프 진화
-    if (sa === SPECIAL_HAMMER || sb === SPECIAL_HAMMER) { return hammerBonk(sa === SPECIAL_HAMMER ? a : b, sa === SPECIAL_HAMMER ? b : a); }
+    // 🔨 거대 뿅망치 — 휘익! 쿵!! 두 줄 폭발 (바닥·벽·다른 모찌에 닿는 순간, onCollisionStart)
+    if (sa === SPECIAL_HAMMER || sb === SPECIAL_HAMMER) return false;
     var cfg = specialConfig(activeStage());
     // 🌈 조커 + 🌈 조커 → 보너스 점수 + 무지개 폭발
     if (sa === SPECIAL_RAINBOW && sb === SPECIAL_RAINBOW) {
@@ -1784,96 +1840,93 @@
     return true;
   }
 
-  /* ---------------- 🔨 황금 뿅망치 모찌 — 콩! +2단계 점프 진화 ---------------- */
-  function fxHammerBonk(x, y, vr) {
-    particles.push({ type: 'ring', x: x, y: y, r0: vr * 0.5, r1: vr * 3.0, life: 0, max: 0.42, color: '255,205,90', width: 5 });
-    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.28, size: vr * 2.6, color: '255,240,190' });
-    var cols = ['#ffe27a', '#fff3c0', '#ffb84a', '#ffffff', '#ffd0e0'];
-    for (var i = 0; i < 24; i++) {
-      var a = rand(0, TAU), sp = rand(110, 340);
-      particles.push({
-        type: Math.random() < 0.5 ? 'star' : 'spark',
-        x: x + rand(-vr * 0.25, vr * 0.25), y: y + rand(-vr * 0.25, vr * 0.25),
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(40, 130),
-        life: 0, max: rand(0.5, 1.0), size: rand(5, 10), color: pick(cols),
-        rot: rand(0, TAU), vr: rand(-7, 7), grav: 260
-      });
-    }
+  /* ---------------- 🔨 거대 황금 뿅망치 — 휘익! 쿵!! 가로 두 줄 폭발! ----------------
+     망치 모찌가 바닥·벽·다른 모찌에 닿으면 화면 위에서 거대 황금 뿅망치가 내려찍는다.
+     착탄 지점 y 기준 위아래 ±1.1×평균 모찌 지름(두 줄 높이) · 유리통 가로 전폭의 일반 모찌(Lv1~9)를
+     한꺼번에 펑! 펑! 폭발 제거(+60×Lv). Lv10/Lv11 대왕 모찌는 안전 보호 + 큰 보너스(+300/+500) + 맑은 딩! */
+  function avgMochiDiameter() {
+    var s = 0;
+    for (var i = 0; i < 5; i++) s += LEVEL_R[i];          // Lv1~5 평균 (실전에서 가장 흔한 크기)
+    return (s / 5) * 2 * geo.scale;
   }
 
-  function hammerBonk(hammer, other) {
+  function triggerBigHammer(hammer, other, pair) {
     if (!hammer || hammer.consumed || hammer.special !== SPECIAL_HAMMER) return false;
-    if (!other || other.consumed) return false;
-    var cfg = specialConfig(activeStage());
-    var x = other.body.position.x, y = other.body.position.y;
-    // 다른 스페셜과 부딪힘 → 뿅망치만 소모 + 작은 보너스
-    if (other.special) {
-      consumeCat(hammer);
-      var sbp = Math.round(SP_BONUS.hammerBig * 0.4 * cfg.bonusMult);
-      specialStats.specialBonus += sbp;
-      addScore(sbp);
-      fxHammerBonk(x, y, other.vr);
-      addFloater(x, y - other.vr * 0.9, tr('bonkWord'), 'bonk', 26, 1.25);
-      if (Snd && Snd.bonk) Snd.bonk();
-      compactCats();
-      return true;
+    if (hammer._smashAt != null) return false;
+    var hb = hammer.body;
+    var hx = hb.position.x, hy = hb.position.y;
+    var ix = hx, iy = hy;
+    if (other && !other.consumed) {
+      ix = (hx + other.body.position.x) / 2;
+      iy = other.body.position.y;
+    } else if (pair && pair.collision) {
+      var sp = pair.collision.supports && pair.collision.supports[0];
+      if (sp) { ix = sp.x; iy = sp.y; }
+      else iy = hy + hammer.pr;
     }
-    var lv = other.level;
-    if (lv >= LEVELS - 1) {
-      // Lv10 · Lv11 대왕 모찌 — 더 못 올라가니 큰 보너스 점수!
-      consumeCat(hammer);
-      specialStats.hammerBigs++;
-      specialStats.hammerBonks++;
-      var bigPts = Math.round(SP_BONUS.hammerBig * cfg.bonusMult * bumpCombo() * feverMult());
-      specialStats.specialBonus += bigPts;
-      addScore(bigPts); onScorePulse();
-      fxHammerBonk(x, y, other.vr);
-      fxSparkleBurst(x, y, 18, 240);
-      addFloater(x, y - other.vr * 0.95, tr('bonkWord'), 'bonk', 32, 1.35);
-      addFloater(x, y - other.vr * 0.95 + 26 * geo.base, '+' + fmt(bigPts), 'gold', 24, 1.35);
-      other.sq.v += 1.8;
-      if (Snd && Snd.bonk) Snd.bonk();
-      if (Snd && Snd.grand) Snd.grand();
-      vibrate([26, 34, 26, 40, 80]);
-      shake(5.5, 0.38);
-      compactCats();
-      return true;
-    }
-    // Lv1~9 → 콩! +2단계 점프 진화 (Lv9 → Lv11 대왕)
-    var newLevel = Math.min(LEVELS, lv + (cfg.hammerJump || 2));
-    consumeCat(hammer); consumeCat(other);
-    mergesCount++;
-    specialStats.hammerBonks++;
-    specialStats.hammerJumpTotal += (newLevel - lv);
-    var mult = bumpCombo();
-    var pr = physRadius(newLevel);
-    var nx = clamp(x, geo.x0 + pr * 1.01, geo.x1 - pr * 1.01);
-    var ny = clamp(y, geo.y0 + pr * 1.01, geo.y1 - pr * 1.01);
-    addCat(newLevel, nx, ny, { pop: true, vy: -0.8 });
-    discover(newLevel);
-    var pts = Math.round((MERGE_BASE[newLevel] + SP_BONUS.hammerEvolve) * cfg.bonusMult * mult * feverMult());
-    if (feverActive()) specialStats.feverMerges++;
-    specialStats.specialBonus += pts;
-    addScore(pts); onScorePulse();
-    var vr = visualRadius(newLevel);
-    fxHammerBonk(nx, ny, vr);
-    fxMerge(newLevel, nx, ny);
-    addFloater(nx, ny - vr * 0.95, tr('bonkWord'), 'bonk', 32, 1.35);
-    addFloater(nx, ny - vr * 0.95 + 24 * geo.base, '+' + fmt(pts) + (feverActive() ? ' ×2' : ''), 'gold', 23, 1.25);
-    if (newLevel >= LEVELS) {
-      fxConfetti(nx, ny, 56);
-      fxSparkleBurst(nx, ny, 32, 290);
-      if (Snd && Snd.grand) Snd.grand();
-      shake(6.2, 0.42);
-      vibrate([30, 40, 30, 40, 90]);
-    } else {
-      shake(3, 0.3);
-      vibrate([18, 24, 18]);
-    }
-    if (Snd && Snd.bonk) Snd.bonk();
-    if (Snd && Snd.merge) Snd.merge(combo, newLevel);
+    ix = clamp(ix, geo.x0 + 10, geo.x1 - 10);
+    var band = avgMochiDiameter() * HAMMER_BAND_K;         // 착탄 y 기준 위아래 ±band = 두 줄 높이
+    // 바닥에 닿은 경우에는 밴드가 통 안쪽 ‘두 줄’을 덮도록 안쪽으로 살짝 보정
+    iy = clamp(iy, geo.y0 + band * 0.6, geo.y1 - band * 0.55);
+    var fx = { t0: time, tx: ix, ty: iy, band: band, vr: hammer.vr, dur: HAMMER_FX_DUR, hit: time + HAMMER_SWING, done: false };
+    hammer._smashAt = time;
+    consumeCat(hammer);
+    hammerFx.push(fx);
+    hammerPending.push(fx);
+    if (Snd && Snd.hammerSwing) Snd.hammerSwing();
     compactCats();
     return true;
+  }
+
+  function applyBigHammerBlast(fx) {
+    if (!fx || fx.done) return;
+    fx.done = true;
+    var bx = fx.tx, by = fx.ty, band = fx.band;
+    var yTop = by - band, yBot = by + band;
+    var killed = 0, total = 0, protectedN = 0;
+    for (var i = 0; i < cats.length; i++) {
+      var c = cats[i];
+      if (c.consumed || c.special) continue;               // 다른 스페셜은 휩쓸지 않는다
+      var cx = c.body.position.x, cy = c.body.position.y;
+      if (cy < yTop || cy > yBot) continue;                // 두 줄 밴드 밖은 안전
+      if (c.level >= LEVELS - 1) {
+        // Lv10 · Lv11 대왕 모찌 — 안전 보호 + 큰 보너스 + 맑은 딩!
+        var kingPts = HAMMER_KING_BONUS[c.level >= LEVELS ? 1 : 0];
+        total += kingPts; protectedN++;
+        specialStats.hammerBigs++; specialStats.hammerProtected++;
+        c.sq.v += 1.5;
+        fxSparkleBurst(cx, cy, 18, 250);
+        addFloater(cx, cy - c.vr * 0.95, tr('dingWord') + ' +' + fmt(kingPts), 'gold', 24, 1.4);
+        if (Snd && Snd.ding) Snd.ding();
+        continue;
+      }
+      // 일반 모찌 Lv1~9 — 펑! 펑! 폭발 제거 + 보너스 점수(+60, +120, +180 …)
+      var pts = HAMMER_KILL_BASE * c.level;
+      var vr = c.vr;
+      consumeCat(c);
+      killed++; total += pts;
+      particles.push({ type: 'flash', x: cx, y: cy, life: 0, max: 0.3, size: vr * 2.5, color: '255,236,170' });
+      fxJellyBurst(cx, cy, vr, 9 + Math.min(10, c.level * 2));
+      addFloater(cx, cy - vr * 0.7, '+' + fmt(pts), 'gold', 21, 1.2, Math.min(0.32, killed * 0.035));   // 후루룩 순차 팝업
+    }
+    // 황금 충격파 — 두 줄 밴드 전체 번쩍 + 링 + 별 파편
+    particles.push({ type: 'band', x0: geo.x0, x1: geo.x1, y0: yTop, y1: yBot, life: 0, max: 0.5, color: '255,215,90' });
+    particles.push({ type: 'ring', x: bx, y: by, r0: 14, r1: band * 1.45, life: 0, max: 0.42, color: '255,215,90', width: 8 });
+    particles.push({ type: 'ring', x: bx, y: by, r0: 8, r1: band * 1.1, life: -0.05, max: 0.46, color: '255,248,200', width: 4 });
+    particles.push({ type: 'flash', x: bx, y: by, life: 0, max: 0.34, size: band * 2.4, color: '255,238,170' });
+    fxSparkleBurst(bx, by, 20, 300);
+    addFloater(bx, Math.max(geo.y0 + 30, by - band * 0.45), tr('smashWord'), 'boom', 38, 1.05);
+    if (killed) specialStats.hammerKills += killed;
+    specialStats.hammerBonks++;
+    if (total > 0) { specialStats.specialBonus += total; addScore(total); onScorePulse(); }
+    shake(8.5, 0.5);
+    vibrate([40, 50, 40, 50, 90]);
+    if (Snd) { if (Snd.hammerSmash) Snd.hammerSmash(); if (killed && Snd.clearPop) Snd.clearPop(Math.min(6, killed + 1)); }
+    lastHammer = {
+      at: +time.toFixed(2), x: Math.round(bx), y: Math.round(by), band: Math.round(band),
+      yTop: Math.round(yTop), yBot: Math.round(yBot), killed: killed, protectedBig: protectedN, bonus: total
+    };
+    compactCats();
   }
 
   /* ---------------- ❄️ 쿨 젤리 모찌 — 8초간 탄성 0 + 8% 압축 정돈 ---------------- */
@@ -2130,7 +2183,7 @@
     shakeTime = dur;
   }
 
-  function addFloater(x, y, text, style, size, maxLife) {
+  function addFloater(x, y, text, style, size, maxLife, delay) {
     var styles = {
       score: { fill: '#ffe14d', stroke: '#7b431b' },
       combo: { fill: '#ff5f96', stroke: '#ffffff' },
@@ -2149,7 +2202,7 @@
     floaters.push({
       x: x, y: y, text: text, size: size || 22,
       fill: st.fill, stroke: st.stroke,
-      life: 0, max: maxLife || 1.1, pop: 0, vy: -46
+      life: -(delay || 0), max: maxLife || 1.1, pop: 0, vy: -46
     });
   }
 
@@ -2342,6 +2395,7 @@
     for (i = 0; i < floaters.length; i++) {
       p = floaters[i];
       p.life += dt;
+      if (p.life < 0) { alive.push(p); continue; }       // 순차 팝업 딜레이 (후루룩)
       if (p.life >= p.max) continue;
       p.y += p.vy * dt;
       p.vy *= (1 - 1.6 * dt);
@@ -2349,6 +2403,10 @@
       alive.push(p);
     }
     floaters = alive;
+    // 🔨 거대 망치 연출 만료 정리
+    if (hammerFx.length) {
+      for (i = hammerFx.length - 1; i >= 0; i--) if (time - hammerFx[i].t0 > hammerFx[i].dur) hammerFx.splice(i, 1);
+    }
   }
 
   /* ============================================================
@@ -2407,6 +2465,7 @@
 
   function stepPhysics(dt) {
     M.Engine.update(engine, dt * 1000);
+    dampCatRotation(dt);
     if (state === 'playing') {
       // 스테이지 클리어 팡! 연출 중에는 합체를 잠깐 멈춰 통을 깔끔하게 비운다
       if (!stageClearLock && !clearQueue.length) processMerges();
@@ -2432,6 +2491,13 @@
       updateFever(dt);
       // 🧲 자석 짝꿍 끌림 잠금
       updateMagnetLocks(dt);
+
+      // 🔨 거대 뿅망치 — 휘익!(0.16초) 낙하 뒤 쿵!! 두 줄 폭발
+      if (hammerPending.length) {
+        for (var hp = hammerPending.length - 1; hp >= 0; hp--) {
+          if (time >= hammerPending[hp].hit) applyBigHammerBlast(hammerPending.splice(hp, 1)[0]);
+        }
+      }
 
       // 🐾 흔들기 쿨타임 & 임펄스 펄스
       if (shakeCooldown > 0) {
@@ -2839,14 +2905,9 @@
     } else if (c.special) {
       rot = clamp(c.body.angularVelocity * 0.9, -0.6, 0.6) + breathe * 0.012;
     } else {
-      // 🍡 데구르르 — 물리 각도(body.angle)를 그대로 따라 굴러가고, 멈추면 가장 가까운 똑바로 자세로 스르륵 복귀
-      if (c.visRot == null) c.visRot = c.body.angle;
-      c.visRot += (c.body.angle - c.visRot);
-      if (c.body.speed * c.body.speed < 0.02 && Math.abs(c.body.angularVelocity) < 0.014) {
-        var upRot = Math.round(c.visRot / TAU) * TAU;
-        c.visRot += (upRot - c.visRot) * 0.12;
-      }
-      rot = c.visRot + breathe * 0.012;
+      // 🍡 한 번 튕겨 기우뚱 — 물리 각도(body.angle)를 그대로 따라 15~45° 기울어 눕는다.
+      //    억지 자세 복귀(똑바로 스르륵 스냅) 없음 — 물리와 싸우지 않아 떨림·헛돎 0.
+      rot = c.body.angle + breathe * 0.012;
     }
     if (armed) {
       rot += Math.sin(time * 44 + c.phase) * armRamp * 0.14;
@@ -3126,6 +3187,25 @@
           ctx.restore();
           break;
         }
+        case 'band': {
+          // 🔨 거대 뿅망치 황금 충격파 — 가로 전폭 두 줄 밴드가 번쩍
+          ctx.save();
+          ctx.globalAlpha = (1 - t) * 0.6;
+          var bgd = ctx.createLinearGradient(0, p.y0, 0, p.y1);
+          bgd.addColorStop(0, 'rgba(' + p.color + ',0.1)');
+          bgd.addColorStop(0.5, 'rgba(' + p.color + ',0.95)');
+          bgd.addColorStop(1, 'rgba(' + p.color + ',0.1)');
+          ctx.fillStyle = bgd;
+          ctx.fillRect(p.x0, p.y0, p.x1 - p.x0, p.y1 - p.y0);
+          ctx.strokeStyle = 'rgba(' + p.color + ',1)';
+          ctx.lineWidth = 4 * (1 - t * 0.6);
+          ctx.beginPath();
+          ctx.moveTo(p.x0, p.y0); ctx.lineTo(p.x1, p.y0);
+          ctx.moveTo(p.x0, p.y1); ctx.lineTo(p.x1, p.y1);
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
         case 'jelly': {
           ctx.save();
           ctx.globalAlpha = Math.min(1, (1 - t) * 1.6);
@@ -3139,6 +3219,86 @@
           break;
         }
       }
+    }
+  }
+
+  /* 🔨 거대 황금 뿅망치 형상 — 둥근 황금 머리 + 길쭉한 손잡이 + 리벳 + 반짝 별 */
+  function drawGoldenHammer(cx, cy, s, rot, alpha, squash) {
+    var hw = s * 1.08, hh = s * 0.52;           // 머리 반폭 / 반높이
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.scale(1, squash);
+    ctx.shadowColor = 'rgba(60, 30, 4, 0.45)';
+    ctx.shadowBlur = s * 0.22; ctx.shadowOffsetY = s * 0.1;
+    // 손잡이 (머리 위로 길게)
+    var hlen = s * 1.55, hwd = s * 0.3;
+    var hg = ctx.createLinearGradient(-hwd / 2, 0, hwd / 2, 0);
+    hg.addColorStop(0, '#7a4a16'); hg.addColorStop(0.35, '#d99a3e'); hg.addColorStop(0.62, '#ffe08a'); hg.addColorStop(1, '#8a5a1c');
+    ctx.fillStyle = hg;
+    ctx.beginPath(); rrPath(ctx, -hwd / 2, -hh - hlen, hwd, hlen + hh * 0.7, hwd * 0.42); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = 'rgba(90, 52, 12, 0.8)'; ctx.lineWidth = Math.max(1.2, s * 0.035); ctx.stroke();
+    // 그립 밴드
+    ctx.strokeStyle = 'rgba(120, 70, 16, 0.55)'; ctx.lineWidth = Math.max(1.2, s * 0.05);
+    for (var gi = 0; gi < 3; gi++) {
+      var gy = -hh - hlen * (0.3 + gi * 0.2);
+      ctx.beginPath(); ctx.moveTo(-hwd * 0.42, gy); ctx.lineTo(hwd * 0.42, gy); ctx.stroke();
+    }
+    // 꼭지 (pommel)
+    ctx.fillStyle = '#f4da7c';
+    ctx.beginPath(); ctx.arc(0, -hh - hlen, hwd * 0.62, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#8a6220'; ctx.lineWidth = Math.max(1.2, s * 0.035); ctx.stroke();
+    // 머리 — 둥근 황금 망치
+    ctx.beginPath(); rrPath(ctx, -hw, -hh, hw * 2, hh * 2, hh * 0.45);
+    ctx.fillStyle = goldGrad(ctx, -hw, -hh, hw, hh);
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.strokeStyle = '#6b4512'; ctx.stroke();
+    // 안쪽 베벨 하이라이트
+    ctx.beginPath(); rrPath(ctx, -hw + s * 0.1, -hh + s * 0.09, hw * 2 - s * 0.2, hh * 2 - s * 0.18, hh * 0.36);
+    ctx.strokeStyle = 'rgba(255, 249, 220, 0.72)'; ctx.lineWidth = Math.max(1.2, s * 0.045); ctx.stroke();
+    // 리벳 3개
+    rivet(ctx, -hw * 0.64, 0, hh * 0.26);
+    rivet(ctx, hw * 0.64, 0, hh * 0.26);
+    rivet(ctx, 0, 0, hh * 0.22);
+    // 반짝 스타
+    ctx.save();
+    ctx.translate(hw * 0.8, -hh * 0.95);
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    starPath(ctx, s * 0.2); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawHammerFx() {
+    for (var i = 0; i < hammerFx.length; i++) {
+      var h = hammerFx[i];
+      var t = time - h.t0;
+      if (t < 0 || t > h.dur) continue;
+      var hit = t >= HAMMER_SWING;
+      var p = clamp(t / HAMMER_SWING, 0, 1);
+      var after = clamp((t - HAMMER_SWING) / Math.max(0.01, h.dur - HAMMER_SWING), 0, 1);
+      var s = Math.max(36, h.band * 0.95);
+      // 휘익!: 위-오른쪽에서 점점 빠르게 회전하며 내려찍는다
+      var drop = hit ? 0 : 1 - p * p;
+      var hx = h.tx + drop * 120;
+      var hy = h.ty - drop * 330;
+      var rot = hit ? 0 : -0.9 * drop;
+      var squash = hit ? 1 - 0.24 * Math.max(0, 1 - after * 6) : 1;
+      var alpha = hit ? (after < 0.55 ? 1 : clamp(1 - (after - 0.55) / 0.45, 0, 1)) : 1;
+      if (!hit) {
+        // 휘익! 속도선 3줄
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 240, 180, ' + (0.55 * p + 0.2).toFixed(2) + ')';
+        ctx.lineWidth = Math.max(2, s * 0.05); ctx.lineCap = 'round';
+        for (var k = 0; k < 3; k++) {
+          var ox = hx - s * (0.9 + k * 0.28), oy = hy - s * (0.9 + k * 0.33);
+          ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox - s * 0.22, oy - s * 0.52); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      drawGoldenHammer(hx, hy, s, rot, alpha, squash);
     }
   }
 
@@ -3226,7 +3386,10 @@
     if (shakeAnimT > 0) drawShakePaw(so);
     drawHeldAndGuide();
     drawParticles();
-    for (var i = 0; i < floaters.length; i++) drawFloater(floaters[i]);
+    drawHammerFx();
+    for (var i = 0; i < floaters.length; i++) {
+      if (floaters[i].life >= 0) drawFloater(floaters[i]);
+    }
     ctx.restore();
   }
 
@@ -3625,7 +3788,15 @@
             magnetPulls: specialStats.magnetPulls, magnetPairs: specialStats.magnetPairs,
             feverTriggers: specialStats.feverTriggers, feverMerges: specialStats.feverMerges,
             hammerBonks: specialStats.hammerBonks, hammerBigs: specialStats.hammerBigs, hammerJumpTotal: specialStats.hammerJumpTotal,
+            hammerKills: specialStats.hammerKills, hammerProtected: specialStats.hammerProtected,
             chillTriggers: specialStats.chillTriggers
+          },
+          hammer: {
+            active: hammerFx.length, pending: hammerPending.length,
+            fx: hammerFx.map(function (h) {
+              return { x: Math.round(h.tx), y: Math.round(h.ty), band: Math.round(h.band), t: +(time - h.t0).toFixed(3), hit: time >= h.hit, done: !!h.done };
+            }),
+            last: lastHammer
           },
           fever: { active: feverActive(), left: +Math.max(0, feverUntil - time).toFixed(2), mult: feverMult(), count: feverCount, badgeShown: feverBadgeShown, badgeText: els.feverBadge ? els.feverBadge.textContent : '' },
           chill: { active: chillActive(), left: +Math.max(0, chillUntil - time).toFixed(2), count: chillCount, scale: SPECIAL_CFG.chillScale },

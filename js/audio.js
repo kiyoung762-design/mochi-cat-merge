@@ -240,6 +240,36 @@
     bell(2093.0, t + 0.14, 0.3, 0.08, 0.9);
   }
 
+  /* 🔨 거대 뿅망치 — 휘익! (0.16초 하강 휘두름) */
+  function hammerSwing() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.002;
+    tone('sine', 1500, 420, t, 0.17, 0.11);
+    noise(t, 0.16, 0.09, 2600);
+    noise(t + 0.08, 0.09, 0.12, 5200);
+  }
+
+  /* 🔨 쿵!! 펑! — 거대 황금 뿅망치 착탄 (묵직한 저음 + 강한 타격•폭발) */
+  function hammerSmash() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    tone('sine', 240, 38, t, 0.42, 0.42);
+    tone('triangle', 420, 70, t, 0.24, 0.2);
+    noise(t, 0.26, 0.3, 900);
+    noise(t + 0.012, 0.12, 0.16, 4200);
+    noise(t + 0.06, 0.3, 0.1, 2000);
+    bell(1046.5, t + 0.05, 0.36, 0.1, 1.0);
+    bell(1567.98, t + 0.11, 0.34, 0.08, 0.9);
+  }
+
+  /* 🔔 딩! — 대왕 모찌 보호(안전) 맑은 종소리 */
+  function ding() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    bell(1567.98, t, 0.5, 0.16, 1.2);
+    bell(2093.0, t + 0.07, 0.42, 0.1, 1.0);
+  }
+
   /* ✨ 피버 별 — 반짝반짝 솟아오르는 황금 아르페지오 */
   function fever() {
     if (!ready()) return;
@@ -411,6 +441,9 @@
     boom: boom,
     magnet: magnet,
     bonk: bonk,
+    hammerSwing: hammerSwing,
+    hammerSmash: hammerSmash,
+    ding: ding,
     fever: fever,
     chill: chill,
     gameover: gameover,
