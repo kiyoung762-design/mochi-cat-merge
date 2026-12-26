@@ -94,12 +94,56 @@
   // 단계 돌파 보너스: 모찌 레벨별 팡! 점수 + 다음 단계 목표의 20% 상한
   var CLEAR_BONUS = [20, 40, 70, 110, 160, 220, 300, 400, 520, 660, 850];
   var CLEAR_BONUS_CAP_RATIO = 0.20;
-  // 🐾 흔들기 스킬
-  var SHAKE_FREE_PER_RUN = 1;
-  var SHAKE_STAGE_BONUS = 1;
+  // 📱 흔들기 스킬 — 스마트폰 흔들기(DeviceMotion)가 기본! 버튼은 보조/수동 폴백
+  var SHAKE_FREE_PER_RUN = 3;          // 무료 3회 (3→2→1→0), 4번째부터 📺 보상형 광고
+  var SHAKE_STAGE_BONUS = 1;           // STAGE UP 마다 +1회
   var SHAKE_COOLDOWN = 1.5;
   var SHAKE_DUR = 1.05;
   var SHAKE_PULSE_TIMES = [0.05, 0.23, 0.41, 0.59, 0.77];
+  var DEVICE_SHAKE_THRESHOLD = 12;     // accelerationIncludingGravity 변화량 임계값 (m/s²)
+  var DEVICE_SHAKE_GAP_MS = 60;        // 샘플 최소 간격 (ms)
+  var DEVICE_SHAKE_COOLDOWN = 1.6;     // 초 — 오작동 방지 쿨타임
+
+  /* ---------------- SPECIAL MOCHI — 🌈 Rainbow Joker · 💣 Jelly Bomb ---------------- */
+  var SPECIAL_NONE = 0, SPECIAL_RAINBOW = 1, SPECIAL_BOMB = 2;
+  var SPECIAL_KINDS = { 1: 'rainbow', 2: 'bomb' };
+  // 스페셜 몸통 크기 (LEVEL_R 인덱스) — 조커는 Lv5, 폭탄은 Lv4 크기
+  var SPECIAL_SIZE = { 1: 5, 2: 4 };
+  // STAGE 구간(5·10·15·20)마다 등장 확률 / 폭발 반경 / 제거 수 / 보너스 배율이 조금씩 성장
+  var SPECIAL_TIERS = [5, 10, 15, 20];
+  var SPECIAL_CFG = {
+    rainbowChance: [0.04, 0.05, 0.06, 0.07, 0.08],   // STAGE 2부터
+    bombChance:    [0.035, 0.042, 0.05, 0.058, 0.065], // STAGE 3부터
+    bombRadius:    [52, 60, 68, 76, 84],              // design px × geo.scale
+    bombMaxRemove: [4, 4, 5, 5, 6],
+    bonusMult:     [1, 1.25, 1.5, 1.75, 2]
+  };
+  var BOMB_FUSE_TIME = 0.8;         // 0.8초 통통 흔들 → 펑!!
+  var BOMB_CHAIN_DELAY = 0.12;      // 연쇄 폭발 간격
+  var SP_BONUS = {
+    jokerDuo: 300,                  // 조커 + 조커
+    kingTouch: 450,                 // 조커가 Lv10(대왕 모찌)을 만나 Lv11로 진화
+    grandTouch: 150,                // 조커가 Lv11(그랜드)에 닿으면
+    jokerEvolve: 25                 // Lv1~9 진화 합체 추가 보너스
+  };
+  var BOMB_PROTECT_BONUS = [260, 400]; // 폭발 반경 안 Lv10 / Lv11 대왕 모찌 — 보호 + 큰 점수
+
+  /* ---------------- ANIMAL THEMES — 2 STAGE마다 다른 동물 세트 ---------------- */
+  // 새 동물 세트 추가법:
+  //   1) assets/animals/<id>/<id>-01.png ~ <id>-11.png (투명 PNG 440px) 넣기
+  //   2) ANIMAL_THEMES 에 항목 추가 + THEME_CYCLE 에 <id> 추가
+  //   3) i18n.js 에 animal<Id> / themeNotice_<id> / <id>Cats(11종 이름) 추가
+  //   → 스프라이트 로드 실패 시 고양이 세트로 안전 폴백
+  var STAGES_PER_THEME = 2;
+  var THEME_CYCLE = ['cat', 'dog'];   // 1~2 cat · 3~4 dog · 5~6 cat · 7~8 dog …
+  var ANIMAL_THEMES = {
+    cat: { id: 'cat', emoji: '🐱', nameKey: 'animalCat', catsKey: 'cats',
+           src: function (l) { return 'assets/cat-' + pad2(l) + '.png'; } },
+    dog: { id: 'dog', emoji: '🐶', nameKey: 'animalDog', catsKey: 'dogCats',
+           src: function (l) { return 'assets/animals/dog/dog-' + pad2(l) + '.png'; } }
+    // rabbit: { id: 'rabbit', emoji: '🐰', nameKey: 'animalRabbit', catsKey: 'rabbitCats', src: function (l) { return 'assets/animals/rabbit/rabbit-' + pad2(l) + '.png'; } }
+  };
+
   var FONT = '"Jua", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans KR", "Malgun Gothic", sans-serif';
   var TAU = Math.PI * 2;
 
@@ -112,7 +156,6 @@
   function easeOutBack(t) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-  function spriteSrc(level) { return 'assets/cat-' + pad2(level) + '.png'; }
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
   function seeded(seed) {
@@ -139,7 +182,10 @@
   var catByBody = new Map();
   var particles = [];
   var floaters = [];
-  var SPRITES = [];
+  var SPRITE_SETS = {};          // themeId → [Image × 11]
+  var themeQueues = {}, themeReady = {};
+  var SPECIAL_SPRITES = {};      // SPECIAL_RAINBOW / SPECIAL_BOMB → Image
+  var currentTheme = 'cat';
   var spritesReady = false;
 
   var state = 'title';          // title | playing | gameover
@@ -157,11 +203,17 @@
   var ambient = [];
   var shakesLeft = SHAKE_FREE_PER_RUN, shakesTotal = 0, shakeCooldown = 0, shakeAnimT = 0, shakeDurCur = SHAKE_DUR, shakeSide = 1, shakePulses = 0;
   var adBusy = false, adsPaused = false;
+  var shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
+  var motionAsked = false, motionPermission = 'none', motionEvents = 0, motionLastDelta = 0, motionReadyAt = 0;
+  var lastMotionX = null, lastMotionY = 0, lastMotionZ = 0, lastMotionT = 0;
 
   var score = 0, maxLevel = 0, combo = 0, comboTimer = 0, lastMergeAt = -99;
   var mergesCount = 0, dropsCount = 0;
   var discovered = new Set();
-  var currentLevel = 1, nextLevel = 2;
+  var currentPick = { level: 1, special: SPECIAL_NONE };
+  var nextPick = { level: 2, special: SPECIAL_NONE };
+  var forcedSpawn = 0;           // ?spawn=rainbow|bomb (디버그 전용 · UI 미노출)
+  var specialStats = { spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0 };
   var heldAppearT = 0;
   var cooldown = 0;
   var dragging = false, pointerId = null;
@@ -183,8 +235,12 @@
   }
   function catName(level) {
     var d = I18N[lang] || I18N.ko || {};
-    var arr = d.cats || (I18N.ko && I18N.ko.cats) || [];
+    var key = themeObj(currentTheme).catsKey;
+    var arr = d[key] || (I18N.ko && I18N.ko[key]) || d.cats || [];
     return arr[level - 1] || '';
+  }
+  function specialName(kind) {
+    return tr(kind === SPECIAL_RAINBOW ? 'rainbowName' : 'bombName');
   }
   function stageName(n) {
     var d = I18N[lang] || I18N.ko || {};
@@ -208,6 +264,73 @@
       }
     } catch (e) {}
     return 0;
+  }
+  function parseForcedSpawn() {
+    try {
+      var m = /[?&]spawn=([a-z]+)/i.exec(window.location.search || '');
+      if (m) {
+        var v = m[1].toLowerCase();
+        if (v === 'rainbow' || v === 'joker') return SPECIAL_RAINBOW;
+        if (v === 'bomb' || v === 'jelly') return SPECIAL_BOMB;
+      }
+    } catch (e) {}
+    return 0;
+  }
+
+  /* ---------------- animal themes & sprites ---------------- */
+  function animalThemeForStage(s) {
+    var idx = Math.floor((clamp(s, 1, STAGE_COUNT) - 1) / STAGES_PER_THEME) % THEME_CYCLE.length;
+    return THEME_CYCLE[idx] || 'cat';
+  }
+  function themeObj(id) { return ANIMAL_THEMES[id] || ANIMAL_THEMES.cat; }
+  function themeSprite(themeId, level) {
+    var set = SPRITE_SETS[themeId];
+    var im = set && set[level - 1];
+    if (im && im.naturalWidth) return im;
+    var cat = SPRITE_SETS.cat && SPRITE_SETS.cat[level - 1];
+    return cat || null;
+  }
+  function currentSprite(level) { return themeSprite(currentTheme, level); }
+  function spriteSrcFor(themeId, level) {
+    var im = themeSprite(themeId, level);
+    return im && im.src ? im.src : themeObj(themeId).src(level);
+  }
+  function spriteSrc(level) { return spriteSrcFor(currentTheme, level); }
+  function pickSprite(pick) {
+    if (pick.special) return SPECIAL_SPRITES[pick.special] || null;
+    return currentSprite(pick.level);
+  }
+  function pickSrc(pick) {
+    if (pick.special) {
+      var sp = SPECIAL_SPRITES[pick.special];
+      return sp && sp.src ? sp.src : (pick.special === SPECIAL_RAINBOW ? 'assets/mochi-rainbow.png' : 'assets/mochi-bomb.png');
+    }
+    return spriteSrcFor(currentTheme, pick.level);
+  }
+  function pickName(pick) {
+    return pick.special ? specialName(pick.special) : catName(pick.level);
+  }
+  function pickSizeLevel(pick) { return pick.special ? SPECIAL_SIZE[pick.special] : pick.level; }
+  function pickRadius(pick) { return visualRadius(pickSizeLevel(pick)); }
+
+  /* ---------------- special mochi config per stage ---------------- */
+  function specialTier(s) {
+    s = clamp(s, 1, STAGE_COUNT);
+    var t = 0;
+    for (var i = 0; i < SPECIAL_TIERS.length; i++) if (s >= SPECIAL_TIERS[i]) t = i + 1;
+    return t;   // s<5 → 0, 5~9 → 1, 10~14 → 2, 15~19 → 3, 20 → 4
+  }
+  function specialConfig(s) {
+    s = clamp(s, 1, STAGE_COUNT);
+    var t = specialTier(s);
+    return {
+      tier: t,
+      rainbowChance: s >= 2 ? SPECIAL_CFG.rainbowChance[t] : 0,
+      bombChance: s >= 3 ? SPECIAL_CFG.bombChance[t] : 0,
+      bombRadius: SPECIAL_CFG.bombRadius[t],
+      bombMaxRemove: SPECIAL_CFG.bombMaxRemove[t],
+      bonusMult: SPECIAL_CFG.bonusMult[t]
+    };
   }
 
   function applyLang(l) {
@@ -265,7 +388,40 @@
       chips[i].setAttribute('title', name);
       chips[i].setAttribute('aria-label', lvl + '. ' + name);
     }
-    if (els.nextImg) els.nextImg.alt = catName(nextLevel);
+    if (els.nextImg) els.nextImg.alt = pickName(nextPick);
+  }
+
+  function refreshDexTheme() {
+    if (!els.dexStrip) return;
+    var chips = els.dexStrip.children;
+    for (var i = 0; i < chips.length; i++) {
+      var lvl = i + 1;
+      var img = chips[i].querySelector('img');
+      if (img) img.src = pickSrc({ level: lvl, special: SPECIAL_NONE });
+      chips[i].classList.toggle('on', discovered.has(lvl));
+    }
+    refreshDexTitles();
+  }
+
+  // 동물 테마 전환 (2스테이지마다): 도감·다음 미리보기·현재 모찌를 새 세트로 바꾼다
+  function setAnimalTheme(themeId, opts) {
+    opts = opts || {};
+    if (!ANIMAL_THEMES[themeId]) themeId = 'cat';
+    var changed = themeId !== currentTheme;
+    currentTheme = themeId;
+    if (changed && !opts.keepDiscovered) {
+      discovered.clear();
+      resetDex();
+    }
+    if (els.app) els.app.setAttribute('data-animal', currentTheme);
+    refreshDexTheme();
+    if (changed && !opts.silent) {
+      currentPick = randomSpawnPick();
+      nextPick = randomSpawnPick();
+      heldAppearT = time;
+      if (geo) aimX = clampAim(aimX, currentPick);
+    }
+    updateHud();
   }
 
   /* ============================================================
@@ -295,13 +451,13 @@
 
   function visualRadius(level) { return LEVEL_R[level - 1] * geo.scale; }
   function physRadius(level) { return LEVEL_R[level - 1] * 0.92 * geo.scale; }
-  function heldY(level) {
-    var vr = visualRadius(level);
+  function heldY(pick) {
+    var vr = pickRadius(pick);
     var c = geo.oy - 7 * geo.base - vr;
     return Math.max(vr * 0.94 + 2, c);
   }
-  function clampAim(x, level) {
-    var vr = visualRadius(level);
+  function clampAim(x, pick) {
+    var vr = pickRadius(pick);
     return clamp(x, geo.x0 + vr * 0.98 + 1, geo.x1 - vr * 0.98 - 1);
   }
 
@@ -340,6 +496,9 @@
       var p = pairs[i];
       var ba = p.bodyA, bb = p.bodyB;
       var ca = catByBody.get(ba.id), cb = catByBody.get(bb.id);
+      // 💣 젤리 폭탄 — 바닥·다른 모찌에 닿으면 도화선 점화 (0.8초 뒤 펑!!)
+      if (ca && !ca.consumed && ca.special === SPECIAL_BOMB) armBomb(ca);
+      if (cb && !cb.consumed && cb.special === SPECIAL_BOMB) armBomb(cb);
       if (!ca && !cb) continue;
       var va = ba.velocity, vb = bb.velocity;
       var rel = Math.sqrt((va.x - vb.x) * (va.x - vb.x) + (va.y - vb.y) * (va.y - vb.y));
@@ -364,7 +523,9 @@
      ============================================================ */
   function addCat(level, x, y, opts) {
     opts = opts || {};
-    var pr = physRadius(level), vr = visualRadius(level);
+    var special = opts.special || SPECIAL_NONE;
+    var sizeLevel = special ? SPECIAL_SIZE[special] : level;
+    var pr = physRadius(sizeLevel), vr = visualRadius(sizeLevel);
     var body = M.Bodies.circle(x, y, pr, {
       restitution: 0.12,
       friction: 0.42,
@@ -379,13 +540,14 @@
     }
     M.Composite.add(world, body);
     var cat = {
-      body: body, level: level, pr: pr, vr: vr,
-      img: SPRITES[level - 1] || null,
+      body: body, level: special ? 0 : level, special: special, pr: pr, vr: vr,
+      img: special ? (SPECIAL_SPRITES[special] || null) : currentSprite(level),
       born: time,
       popStart: opts.pop ? time : -10,
       consumed: false,
       phase: Math.random() * TAU,
-      sq: { s: opts.pop ? -0.26 : 0, v: 0 }
+      sq: { s: opts.pop ? -0.26 : 0, v: 0 },
+      fuseStarted: false, fuseAt: 0, fuseEnd: 0, fuseDur: BOMB_FUSE_TIME
     };
     cats.push(cat);
     catByBody.set(body.id, cat);
@@ -411,7 +573,19 @@
     return 1;
   }
 
+  // 스폰 뽑기: 단계에 따라 🌈 조커 / 💣 젤리 폭탄이 섞이고, 나머지는 Lv1~5
+  function randomSpawnPick() {
+    if (forcedSpawn) return { level: 0, special: forcedSpawn };
+    var cfg = specialConfig(activeStage());
+    var r = Math.random();
+    if (cfg.rainbowChance > 0 && r < cfg.rainbowChance) return { level: 0, special: SPECIAL_RAINBOW };
+    r -= cfg.rainbowChance;
+    if (cfg.bombChance > 0 && r < cfg.bombChance) return { level: 0, special: SPECIAL_BOMB };
+    return { level: randomSpawnLevel(), special: SPECIAL_NONE };
+  }
+
   function discover(level) {
+    if (!level || level < 1 || level > LEVELS) return;
     if (discovered.has(level)) return;
     discovered.add(level);
     if (level > maxLevel) maxLevel = level;
@@ -439,10 +613,14 @@
     floaters = [];
     score = 0; combo = 0; comboTimer = 0; lastMergeAt = -99;
     mergesCount = 0; dropsCount = 0; maxLevel = 0;
+    specialStats = { spawned: 0, rainbowMerges: 0, jokerDuo: 0, kingEvolve: 0, bombExplosions: 0, bombKills: 0, bombProtected: 0, specialBonus: 0 };
     stage = forcedStage || 1;
     stageClearLock = false; stageClearTimer = 0; clearQueue = []; clearBonusTotal = 0;
     grandMaster = (stage >= STAGE_COUNT) && false;
     shakesLeft = SHAKE_FREE_PER_RUN; shakesTotal = 0; shakeCooldown = 0; shakeAnimT = 0; shakePulses = 0; shakeSide = 1;
+    shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
+    motionReadyAt = 0; lastMotionT = 0; lastMotionX = null; motionLastDelta = 0;
+    requestMotionPermission();                 // iOS 13+ : 시작하기 탭(사용자 제스처)에서 조용히 권한 요청
     stageBannerUntil = 0;
     if (els.stageBanner) els.stageBanner.classList.remove('show');
     setStageBg(activeStage(), true);
@@ -454,10 +632,11 @@
     shakeTime = 0;
     cooldown = 0.12;
     dragging = false; pointerId = null;
-    currentLevel = randomSpawnLevel();
-    nextLevel = randomSpawnLevel();
+    setAnimalTheme(animalThemeForStage(activeStage()), { silent: true, keepDiscovered: true });
+    currentPick = randomSpawnPick();
+    nextPick = randomSpawnPick();
     heldAppearT = time;
-    aimX = clampAim((geo.x0 + geo.x1) / 2, currentLevel);
+    aimX = clampAim((geo.x0 + geo.x1) / 2, currentPick);
     state = 'playing';
     refreshShakeUI();
     els.app.classList.remove('title-mode');
@@ -488,18 +667,19 @@
 
   function dropCurrent() {
     if (state !== 'playing' || cooldown > 0 || !spritesReady) return false;
-    var lvl = currentLevel;
-    var x = clampAim(aimX, lvl);
-    var y = heldY(lvl);
-    var c = addCat(lvl, x, y, {});
+    var pick = currentPick;
+    var x = clampAim(aimX, pick);
+    var y = heldY(pick);
+    var c = addCat(pick.level, x, y, { special: pick.special });
     M.Body.setVelocity(c.body, { x: 0, y: 1.4 });
     M.Body.setAngularVelocity(c.body, rand(-0.04, 0.04));
-    discover(lvl);
+    if (pick.special) specialStats.spawned++;
+    else discover(pick.level);
     dropsCount++;
-    currentLevel = nextLevel;
-    nextLevel = randomSpawnLevel();
+    currentPick = nextPick;
+    nextPick = randomSpawnPick();
     heldAppearT = time;
-    aimX = clampAim(aimX, currentLevel);
+    aimX = clampAim(aimX, currentPick);
     cooldown = DROP_COOLDOWN;
     if (Snd) Snd.pop();
     if (hintVisible) hideHint();
@@ -519,8 +699,15 @@
     els.score.textContent = fmt(score);
     els.best.textContent = fmt(Math.max(best, score));
     if (els.coverBest) els.coverBest.textContent = fmt(Math.max(best, score));
-    els.nextImg.src = spriteSrc(nextLevel);
-    els.nextImg.alt = catName(nextLevel);
+    els.nextImg.src = pickSrc(nextPick);
+    els.nextImg.alt = pickName(nextPick);
+    if (els.nextOrb) {
+      var sp = nextPick.special;
+      els.nextOrb.classList.toggle('special', !!sp);
+      els.nextOrb.classList.toggle('special-rainbow', sp === SPECIAL_RAINBOW);
+      els.nextOrb.classList.toggle('special-bomb', sp === SPECIAL_BOMB);
+      els.nextOrb.setAttribute('data-special', sp ? SPECIAL_KINDS[sp] : '');
+    }
     els.dexCount.textContent = state === 'title' ? String(LEVELS) : String(discovered.size);
     refreshStageUI();
     if (bump) {
@@ -726,10 +913,40 @@
   }
 
   /* ---------------- stage-up celebration ---------------- */
-  function showStageBanner(ns, isFinal) {
+  function unlockNoticeFor(ns) {
+    if (ns === 2) return tr('unlock2');
+    if (ns === 3) return tr('unlock3');
+    if (ns === 5) return tr('up5');
+    if (ns === 10) return tr('up10');
+    if (ns === 15) return tr('up15');
+    if (ns === 20) return tr('up20');
+    return '';
+  }
+  function themeNoticeFor(themeId) {
+    var k = 'themeNotice_' + themeId;
+    var s = tr(k);
+    return s !== k ? s : (themeObj(themeId).emoji + ' ' + tr(themeObj(themeId).nameKey));
+  }
+  function showStageBanner(ns, isFinal, themeChanged) {
     if (!els.stageBanner) return;
     els.stageBannerKicker.textContent = isFinal ? 'GRAND MASTER!' : (tr('stageWord') + ' ' + ns + '!');
     els.stageBannerName.textContent = isFinal ? tr('grandMasterName') : stageName(ns);
+    // 동물 테마 전환 알림 (예: 🐶 강아지 11종 등장!)
+    if (els.stageBannerTheme) {
+      var tn = themeChanged ? themeNoticeFor(currentTheme) : '';
+      els.stageBannerTheme.classList.remove('show');
+      els.stageBannerTheme.textContent = tn;
+      els.stageBannerTheme.setAttribute('data-animal', currentTheme);
+      if (tn) { void els.stageBannerTheme.offsetWidth; els.stageBannerTheme.classList.add('show'); }
+    }
+    // 스페셜 해금/강화 알림 한 줄 (NEW! 🌈 무지개 모찌 등장! / UP! 💣 폭발 반경 강화!)
+    if (els.stageBannerUnlock) {
+      var notice = isFinal ? tr('up20') : unlockNoticeFor(ns);
+      els.stageBannerUnlock.classList.remove('show');
+      els.stageBannerUnlock.textContent = notice;
+      els.stageBannerUnlock.setAttribute('data-kind', (ns === 2 || ns === 3) ? 'new' : 'up');
+      if (notice) { void els.stageBannerUnlock.offsetWidth; els.stageBannerUnlock.classList.add('show'); }
+    }
     els.stageBanner.setAttribute('data-stage', String(ns));
     els.stageBanner.classList.remove('show');
     void els.stageBanner.offsetWidth;
@@ -833,9 +1050,13 @@
     if (isFinal) grandMaster = true;
     if (stage > maxStageEver) { maxStageEver = stage; lsSet(LS_MAXSTAGE, maxStageEver); }
     shakesLeft += SHAKE_STAGE_BONUS;      // STAGE UP → 🐾 흔들기 +1 무료 충전
+    // 2스테이지마다 동물 테마 전환 (STAGE 2→3: 🐶 강아지 11종!)
+    var newTheme = animalThemeForStage(stage);
+    var themeChanged = newTheme !== currentTheme;
+    if (themeChanged) setAnimalTheme(newTheme, {});
     setStageBg(stage, false);
     buildAmbient();
-    showStageBanner(stage, isFinal);
+    showStageBanner(stage, isFinal, themeChanged);
     fxStageBurst(stage);
     if (els.stageBadge) {
       els.stageBadge.classList.remove('pop');
@@ -880,12 +1101,12 @@
     if (!els.shakeBtn) return;
     var adMode = shakesLeft <= 0;
     els.shakeBtn.classList.toggle('ad', adMode);
-    if (els.shakeIco) els.shakeIco.textContent = adMode ? '📺' : '🐾';
+    if (els.shakeIco) els.shakeIco.textContent = adMode ? '📺' : '📱';
     if (els.shakeLabel) els.shakeLabel.textContent = adMode ? tr('shakeAd') : tr('shake');
     if (els.shakeCount) els.shakeCount.textContent = String(Math.max(0, shakesLeft));
     var disabled = state !== 'playing' || shakeCooldown > 0 || adBusy;
     els.shakeBtn.disabled = disabled;
-    var label = adMode ? tr('shakeAd') : (tr('shake') + ' ×' + Math.max(0, shakesLeft));
+    var label = adMode ? tr('shakeAd') : (tr('shake') + ' (' + Math.max(0, shakesLeft) + ')');
     els.shakeBtn.setAttribute('aria-label', label);
     els.shakeBtn.setAttribute('title', label);
   }
@@ -900,8 +1121,74 @@
     shakeSide = -shakeSide;
     shakePulses = 0;
     if (Snd && Snd.shake) Snd.shake();
-    vibrate([12, 25, 12, 25, 12]);
+    vibrate(40);
     refreshShakeUI();
+    return true;
+  }
+
+  /* ---------------- 📱 DeviceMotion — 폰 흔들기 감지 ---------------- */
+  function requestMotionPermission() {
+    if (motionAsked) return;
+    try {
+      if (typeof window.DeviceMotionEvent !== 'undefined' && typeof window.DeviceMotionEvent.requestPermission === 'function') {
+        motionAsked = true;
+        var pr = window.DeviceMotionEvent.requestPermission();
+        if (pr && pr.then) {
+          pr.then(function (res) { motionPermission = res || 'denied'; }).catch(function () { motionPermission = 'denied'; });
+        }
+      }
+    } catch (e) { motionPermission = 'unavailable'; }
+  }
+
+  function onDeviceMotion(e) {
+    var a = e && (e.accelerationIncludingGravity || e.acceleration);
+    if (!a || a.x == null || a.y == null || a.z == null) return;
+    motionEvents++;
+    var now = performance.now();
+    if (lastMotionT === 0) { lastMotionX = a.x; lastMotionY = a.y; lastMotionZ = a.z; lastMotionT = now; return; }
+    var dt = now - lastMotionT;
+    if (dt < DEVICE_SHAKE_GAP_MS) return;
+    var dx = a.x - lastMotionX, dy = a.y - lastMotionY, dz = a.z - lastMotionZ;
+    lastMotionX = a.x; lastMotionY = a.y; lastMotionZ = a.z; lastMotionT = now;
+    // 좌우로 흔드는 움직임(x)에 가중치 — 합성 가속도 변화량
+    var delta = Math.abs(dx) * 1.15 + Math.abs(dy) * 0.55 + Math.abs(dz) * 0.55;
+    motionLastDelta = Math.round(delta * 10) / 10;
+    if (delta < DEVICE_SHAKE_THRESHOLD) return;
+    if (state !== 'playing' || adBusy || adsPaused) return;
+    if (time < motionReadyAt) return;            // 1.6초 쿨타임 — 오작동 방지
+    motionReadyAt = time + DEVICE_SHAKE_COOLDOWN;
+    requestShake('motion');
+  }
+
+  // 무료 3회 → 4번째부터 보상형 광고 모달 → 완료 시 즉시 흔들기
+  function requestShake(source) {
+    if (state !== 'playing' || adBusy || adsPaused) return false;
+    if (shakeCooldown > 0) return false;
+    if (shakesLeft > 0) {
+      shakesLeft--;
+      if (source === 'motion') shakeStats.motion++; else shakeStats.button++;
+      performShake();
+      refreshShakeUI();
+      return true;
+    }
+    var ads = window.MochiAds;
+    if (!ads || typeof ads.showRewardedAd !== 'function') return false;
+    adBusy = true;
+    adsPaused = true;                      // 광고 중에는 게임 일시정지
+    shakeStats.ads++;
+    refreshShakeUI();
+    ads.showRewardedAd(function onReward() {
+      adBusy = false;
+      adsPaused = false;
+      shakeCooldown = 0;
+      shakeStats.adShakes++;
+      performShake();
+      refreshShakeUI();
+    }, function onClose() {
+      adBusy = false;
+      adsPaused = false;
+      refreshShakeUI();
+    });
     return true;
   }
 
@@ -984,33 +1271,7 @@
     ctx.restore();
   }
 
-  function onShakeClick() {
-    if (state !== 'playing' || adBusy) return;
-    if (shakeCooldown > 0) return;
-    if (shakesLeft > 0) {
-      shakesLeft--;
-      performShake();
-      refreshShakeUI();
-      return;
-    }
-    // 무료 횟수 소진 → 보상형 광고 시청 후 즉시 흔들기 발동
-    var ads = window.MochiAds;
-    if (!ads || typeof ads.showRewardedAd !== 'function') return;
-    adBusy = true;
-    adsPaused = true;                      // 광고 중에는 게임 일시정지
-    refreshShakeUI();
-    ads.showRewardedAd(function onReward() {
-      adBusy = false;
-      adsPaused = false;
-      shakeCooldown = 0;
-      performShake();
-      refreshShakeUI();
-    }, function onClose() {
-      adBusy = false;
-      adsPaused = false;
-      refreshShakeUI();
-    });
-  }
+  function onShakeClick() { requestShake('button'); }
 
   function onScorePulse() {
     els.score.classList.remove('bump');
@@ -1029,6 +1290,7 @@
     for (var i = 0; i < cats.length; i++) {
       var c = cats[i];
       if (c.consumed) continue;
+      if (c.special) continue;          // 🌈 조커 · 💣 폭탄은 위험선 타이머에서 제외
       if (time - c.born < 1.15) continue;
       if (c.body.position.y - c.vr < geo.dangerY) { over = true; break; }
     }
@@ -1085,22 +1347,230 @@
       if (a.consumed) continue;
       for (var j = i + 1; j < n; j++) {
         var b = cats[j];
-        if (b.consumed || a.level !== b.level) continue;
+        if (b.consumed) continue;
         var dx = b.body.position.x - a.body.position.x;
         var dy = b.body.position.y - a.body.position.y;
         var rr = a.pr + b.pr + 1.2 * geo.scale;
-        if (dx * dx + dy * dy <= rr * rr) {
-          doMerge(a, b);
-          any = true;
-          if (a.consumed) break;
+        if (dx * dx + dy * dy > rr * rr) continue;
+        if (a.special || b.special) {
+          // 🌈 조커 합체 / 💣 폭탄은 접촉 자체가 도화선 점화(onCollisionStart)
+          if (doSpecialContact(a, b)) { any = true; if (a.consumed) break; }
+          continue;
         }
+        if (a.level !== b.level) continue;
+        doMerge(a, b);
+        any = true;
+        if (a.consumed) break;
       }
     }
-    if (any) {
-      var out = [];
-      for (var k = 0; k < cats.length; k++) if (!cats[k].consumed) out.push(cats[k]);
-      cats = out;
+    if (any) compactCats();
+  }
+
+  function consumeCat(c) {
+    if (!c || c.consumed) return;
+    c.consumed = true;
+    M.Composite.remove(world, c.body);
+    catByBody.delete(c.body.id);
+  }
+
+  function compactCats() {
+    var out = [];
+    for (var k = 0; k < cats.length; k++) if (!cats[k].consumed) out.push(cats[k]);
+    cats = out;
+  }
+
+  function bumpCombo() {
+    var now = time;
+    if (now - lastMergeAt <= COMBO_WINDOW) combo++; else combo = 1;
+    lastMergeAt = now;
+    comboTimer = COMBO_WINDOW + 0.4;
+    return 1 + 0.25 * (combo - 1);
+  }
+
+  /* ---------------- 🌈 무지개 조커 & 💣 젤리 폭탄 ---------------- */
+  function doSpecialContact(a, b) {
+    var sa = a.special, sb = b.special;
+    // 폭탄은 닿는 순간 도화선 점화(0.8초 뒤 폭발) — 여기서는 조커 합체만 처리
+    if (sa === SPECIAL_BOMB || sb === SPECIAL_BOMB) return false;
+    var cfg = specialConfig(activeStage());
+    // 🌈 조커 + 🌈 조커 → 보너스 점수 + 무지개 폭발
+    if (sa === SPECIAL_RAINBOW && sb === SPECIAL_RAINBOW) {
+      var mx = (a.body.position.x + b.body.position.x) / 2;
+      var my = (a.body.position.y + b.body.position.y) / 2;
+      var jvr = Math.max(a.vr, b.vr);
+      consumeCat(a); consumeCat(b);
+      var mult = bumpCombo();
+      var pts = Math.round(SP_BONUS.jokerDuo * mult * cfg.bonusMult);
+      specialStats.jokerDuo++; specialStats.specialBonus += pts;
+      addScore(pts);
+      onScorePulse();
+      fxRainbowBurst(mx, my, jvr, true);
+      addFloater(mx, my - jvr * 0.95, tr('wildWord'), 'wild', 30, 1.5);
+      addFloater(mx, my - jvr * 0.95 + 26 * geo.base, '+' + fmt(pts), 'gold', 24, 1.35);
+      if (combo >= 2) addFloater(mx + 8, my - jvr * 0.95 - 30 * geo.base, tr('comboWord') + ' x' + combo + '!', 'combo', 19, 1.15);
+      if (Snd) { if (Snd.rainbow) Snd.rainbow(); if (Snd.grand) Snd.grand(); }
+      vibrate([25, 35, 25, 35, 70]);
+      shake(5, 0.4);
+      return true;
     }
+    // 🌈 조커 + 일반 모찌 → 즉시 그 모찌를 다음 단계(Lv+1)로 진화 합체!
+    if (sa === SPECIAL_RAINBOW || sb === SPECIAL_RAINBOW) {
+      var joker = sa === SPECIAL_RAINBOW ? a : b;
+      var other = sa === SPECIAL_RAINBOW ? b : a;
+      if (other.level >= LEVELS) {
+        // Lv11 그랜드 왕모찌 — 더 진화할 수 없으니 조커만 사라지고 보너스
+        var ox = other.body.position.x, oy = other.body.position.y;
+        consumeCat(joker);
+        var bp = Math.round(SP_BONUS.grandTouch * cfg.bonusMult);
+        specialStats.specialBonus += bp;
+        addScore(bp); onScorePulse();
+        fxRainbowBurst(ox, oy, other.vr, false);
+        addFloater(ox, oy - other.vr * 0.95, tr('wildWord'), 'wild', 26, 1.25);
+        addFloater(ox, oy - other.vr * 0.95 + 26 * geo.base, '+' + fmt(bp), 'gold', 22, 1.2);
+        if (Snd && Snd.rainbow) Snd.rainbow();
+        vibrate([16, 20, 16]);
+        return true;
+      }
+      return jokerEvolve(joker, other, cfg);
+    }
+    return false;
+  }
+
+  function jokerEvolve(joker, other, cfg) {
+    var mid = {
+      x: (joker.body.position.x + other.body.position.x) / 2,
+      y: (joker.body.position.y + other.body.position.y) / 2
+    };
+    consumeCat(joker); consumeCat(other);
+    var newLevel = other.level + 1;
+    mergesCount++;
+    specialStats.rainbowMerges++;
+    var isKingEvolve = newLevel >= LEVELS;
+    if (isKingEvolve) specialStats.kingEvolve++;
+    var mult = bumpCombo();
+    var pr = physRadius(newLevel);
+    var x = clamp(mid.x, geo.x0 + pr * 1.01, geo.x1 - pr * 1.01);
+    var y = clamp(mid.y, geo.y0 + pr * 1.01, geo.y1 - pr * 1.01);
+    addCat(newLevel, x, y, { pop: true, vy: -0.8 });
+    discover(newLevel);
+    var pts = isKingEvolve
+      ? Math.round(SP_BONUS.kingTouch * cfg.bonusMult * mult)          // Lv10 대왕 모찌 → Lv11 + 보너스 점수 폭발!
+      : Math.round((MERGE_BASE[newLevel] + SP_BONUS.jokerEvolve) * cfg.bonusMult * mult);
+    specialStats.specialBonus += pts;
+    addScore(pts);
+    onScorePulse();
+    var vr = visualRadius(newLevel);
+    fxRainbowBurst(x, y, vr, isKingEvolve);
+    fxMerge(newLevel, x, y);
+    addFloater(x, y - vr * 0.95, tr('wildWord'), 'wild', isKingEvolve ? 32 : 27, 1.35);
+    addFloater(x, y - vr * 0.95 + 24 * geo.base, '+' + fmt(pts), 'gold', 23, 1.2);
+    if (combo >= 2) {
+      addFloater(x + 8, y - vr * 0.95 - 30 * geo.base, tr('comboWord') + ' x' + combo + '!', 'combo', 19, 1.15);
+    }
+    if (isKingEvolve) {
+      fxConfetti(x, y, 60);
+      fxSparkleBurst(x, y, 36, 300);
+      if (Snd) Snd.unlockCat();
+      if (Snd && Snd.grand) Snd.grand();
+      shake(6, 0.45);
+      vibrate([30, 40, 30, 40, 90]);
+    } else {
+      shake(newLevel >= 8 ? 3 : 1.6, 0.3);
+      vibrate(newLevel >= 8 ? [16, 20, 16] : [15]);
+    }
+    if (Snd && Snd.rainbow) Snd.rainbow();
+    if (Snd && Snd.merge) Snd.merge(combo, newLevel);
+    return true;
+  }
+
+  /* ---------------- 💣 젤리 폭탄 — 0.8초 도화선 → 펑!! ---------------- */
+  function armBomb(cat, delay) {
+    if (!cat || cat.consumed || cat.special !== SPECIAL_BOMB || cat.fuseStarted) return;
+    cat.fuseStarted = true;
+    cat.fuseAt = time;
+    cat.fuseDur = delay == null ? BOMB_FUSE_TIME : delay;
+    cat.fuseEnd = time + cat.fuseDur;
+    if (Snd && Snd.bombFuse) Snd.bombFuse();
+    var x = cat.body.position.x, y = cat.body.position.y;
+    addFloater(x, y - cat.vr * 1.45, tr('fuseWord'), 'fuse', 20, Math.min(0.9, cat.fuseDur + 0.08));
+    cat.sq.v += 1.6;
+  }
+
+  function explodeBomb(bomb) {
+    if (!bomb || bomb.consumed || bomb.special !== SPECIAL_BOMB) return;
+    var bx = bomb.body.position.x, by = bomb.body.position.y;
+    var cfg = specialConfig(activeStage());
+    var R = cfg.bombRadius * geo.scale;
+    consumeCat(bomb);
+    var mult = Math.max(1, 1 + 0.25 * (combo - 1));
+    var victims = [], protectedBig = [], chain = [];
+    for (var i = 0; i < cats.length; i++) {
+      var c = cats[i];
+      if (c.consumed || c === bomb) continue;
+      var dx = c.body.position.x - bx, dy = c.body.position.y - by;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > R + c.pr * 0.6) continue;
+      if (c.special === SPECIAL_BOMB) chain.push(c);
+      else if (c.special === SPECIAL_RAINBOW) victims.push({ cat: c, d: d });
+      else if (c.level >= LEVELS - 1) protectedBig.push(c);   // Lv10 · Lv11 대왕은 보호 + 큰 점수!
+      else if (c.level >= 1) victims.push({ cat: c, d: d });
+    }
+    victims.sort(function (p, q) { return p.d - q.d; });
+    var removed = 0, total = 0;
+    for (var v = 0; v < victims.length && removed < cfg.bombMaxRemove; v++) {
+      var vc = victims[v].cat;
+      if (vc.consumed) continue;
+      var vx = vc.body.position.x, vy = vc.body.position.y;
+      var base = vc.special === SPECIAL_RAINBOW ? 60 : (CLEAR_BONUS[vc.level - 1] || 20);
+      var pts = Math.round(base * 1.2 * cfg.bonusMult * mult);
+      consumeCat(vc);
+      removed++;
+      total += pts;
+      // 터지는 순간: 하얀 팝 + 젤리 파편 + 점수 팝업
+      particles.push({ type: 'flash', x: vx, y: vy, life: 0, max: 0.3, size: vc.vr * 2.6, color: '255,220,235' });
+      fxJellyBurst(vx, vy, vc.vr, 8 + Math.min(10, vc.level * 2));
+      addFloater(vx, vy - vc.vr * 0.7, '+' + fmt(pts), 'gold', 21, 1.15);
+    }
+    for (var p = 0; p < protectedBig.length; p++) {
+      var pc = protectedBig[p];
+      if (pc.consumed) continue;
+      var ppts = Math.round(BOMB_PROTECT_BONUS[pc.level >= LEVELS ? 1 : 0] * cfg.bonusMult * mult);
+      total += ppts;
+      specialStats.bombProtected++;
+      pc.sq.v += 1.2;
+      addFloater(pc.body.position.x, pc.body.position.y - pc.vr * 0.85, tr('protectWord') + ' +' + fmt(ppts), 'gold', 20, 1.3);
+    }
+    for (var ch = 0; ch < chain.length; ch++) armBomb(chain[ch], BOMB_CHAIN_DELAY);
+    // 폭풍이 반경 안팎의 남은 모찌를 살짝 밀쳐낸다
+    var IMP = 277.8;
+    for (var w = 0; w < cats.length; w++) {
+      var wc = cats[w];
+      if (wc.consumed || wc.special === SPECIAL_BOMB) continue;
+      var wx = wc.body.position.x - bx, wy = wc.body.position.y - by;
+      var wd = Math.sqrt(wx * wx + wy * wy) || 1;
+      if (wd > R * 1.5) continue;
+      var pow = clamp(1 - wd / (R * 1.5), 0, 1) * (wc.level >= LEVELS - 1 ? 4 : 8);
+      M.Body.applyForce(wc.body, wc.body.position, { x: (wx / wd) * pow * wc.body.mass / IMP, y: (wy / wd) * pow * wc.body.mass / IMP - 2 * wc.body.mass / IMP });
+      wc.sq.v += 1.2;
+    }
+    // 펑!! 연출 — 섬광·링·젤리 파편·미세 화면 흔들림
+    particles.push({ type: 'flash', x: bx, y: by, life: 0, max: 0.4, size: R * 1.5, color: '255,236,180' });
+    particles.push({ type: 'ring', x: bx, y: by, r0: R * 0.25, r1: R * 1.25, life: 0, max: 0.42, color: '255,150,190', width: 7 });
+    particles.push({ type: 'ring', x: bx, y: by, r0: R * 0.15, r1: R * 1.05, life: -0.05, max: 0.5, color: '255,240,170', width: 4 });
+    fxJellyBurst(bx, by, Math.max(24, R * 0.55), 28);
+    fxSparkleBurst(bx, by, 14, 230);
+    addFloater(bx, by - bomb.vr * 0.55, tr('boomWord'), 'boom', 34, 1.05);
+    if (total > 0) {
+      specialStats.specialBonus += total;
+      addScore(total);
+      onScorePulse();
+    }
+    specialStats.bombExplosions++;
+    specialStats.bombKills += removed;
+    shake(5 + Math.min(7, R * 0.025), 0.4);
+    vibrate([35, 45, 35, 45, 80]);
+    if (Snd) { if (Snd.boom) Snd.boom(); if (Snd.pop) Snd.pop(); }
+    compactCats();
   }
 
   function doMerge(a, b) {
@@ -1116,11 +1586,7 @@
 
     var newLevel = a.level + 1;
     mergesCount++;
-    var now = time;
-    if (now - lastMergeAt <= COMBO_WINDOW) combo++; else combo = 1;
-    lastMergeAt = now;
-    comboTimer = COMBO_WINDOW + 0.4;
-    var mult = 1 + 0.25 * (combo - 1);
+    var mult = bumpCombo();
 
     if (newLevel > LEVELS) {
       // 두 그랜드 왕모찌가 만났다 — 초대형 축하!
@@ -1188,7 +1654,10 @@
       combo: { fill: '#ff5f96', stroke: '#ffffff' },
       gold: { fill: '#ffd23e', stroke: '#7b431b' },
       grand: { fill: '#fff2ae', stroke: '#8a4a1d' },
-      info: { fill: '#ffffff', stroke: 'rgba(90,50,20,0.85)' }
+      info: { fill: '#ffffff', stroke: 'rgba(90,50,20,0.85)' },
+      wild: { fill: '#ffe9ff', stroke: '#a13a8f' },
+      fuse: { fill: '#fff3a8', stroke: '#8a2a1e' },
+      boom: { fill: '#ffe14d', stroke: '#b01e4a' }
     };
     var st = styles[style] || styles.score;
     floaters.push({
@@ -1248,6 +1717,53 @@
         life: 0, max: rand(0.7, 1.4), size: rand(5, 10),
         color: pick(['#ffe27a', '#fff6c9', '#ffd0e0', '#ffc46b', '#ffffff']),
         rot: rand(0, TAU), vr: rand(-7, 7), grav: 190
+      });
+    }
+  }
+
+  /* 🌈 두 배 반짝 무지개 파티클 — 조커 합체 전용 */
+  function fxRainbowBurst(x, y, vr, big) {
+    var cols = ['#ff8fb0', '#ffb26b', '#ffe27a', '#7fe0a8', '#8fd3ff', '#c7a6ff', '#ffffff', '#fff6c9'];
+    var rings = big ? 3 : 2;
+    for (var r = 0; r < rings; r++) {
+      particles.push({
+        type: 'ring', x: x, y: y, r0: vr * 0.5, r1: vr * (big ? 4.2 : 3.2) * (1 - r * 0.14),
+        life: -r * 0.05, max: 0.62 + r * 0.12, color: r % 2 ? '255,240,170' : '255,170,220', width: 5 - r
+      });
+    }
+    particles.push({ type: 'flash', x: x, y: y, life: 0, max: 0.34, size: vr * 3.1, color: '255,244,214' });
+    var nS = big ? 44 : 28;
+    for (var i = 0; i < nS; i++) {
+      var a = Math.random() * TAU, sp = rand(90, 300 + vr * 2.2);
+      particles.push({
+        type: Math.random() < 0.5 ? 'star' : 'spark',
+        x: x + rand(-vr * 0.35, vr * 0.35), y: y + rand(-vr * 0.35, vr * 0.35),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(30, 120),
+        life: -rand(0, 0.06), max: rand(0.6, 1.15), size: rand(4, 9 + vr * 0.08),
+        color: pick(cols), rot: rand(0, TAU), vr: rand(-7, 7), grav: 230
+      });
+    }
+    for (var k = 0; k < (big ? 26 : 16); k++) {
+      var a2 = rand(-Math.PI, 0), sp2 = rand(120, 360);
+      particles.push({
+        type: 'confetti', x: x + rand(-vr * 0.3, vr * 0.3), y: y + rand(-vr * 0.3, vr * 0.3),
+        vx: Math.cos(a2) * sp2, vy: Math.sin(a2) * sp2 - rand(40, 140),
+        life: -rand(0, 0.05), max: rand(1.0, 1.8), w: rand(5, 9), h: rand(3.5, 6),
+        color: pick(cols), rot: rand(0, TAU), vr: rand(-9, 9), grav: 280, seed: rand(0, 10)
+      });
+    }
+  }
+
+  /* 💣 시원한 젤리 파편 */
+  function fxJellyBurst(x, y, vr, n) {
+    var cols = ['#ff5f8f', '#ff8fb0', '#ffb46b', '#ffe27a', '#ffd0e0', '#c7508a', '#ff9a6b', '#8a3a7a', '#7fe0a8', '#8fd3ff'];
+    for (var i = 0; i < n; i++) {
+      var a = rand(0, TAU), sp = rand(110, 380);
+      particles.push({
+        type: 'jelly', x: x + rand(-vr * 0.3, vr * 0.3), y: y + rand(-vr * 0.3, vr * 0.3),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - rand(60, 190),
+        life: -rand(0, 0.04), max: rand(0.6, 1.1), size: rand(4, 9),
+        color: pick(cols), rot: rand(0, TAU), vr: rand(-8, 8), grav: 460
       });
     }
   }
@@ -1394,6 +1910,15 @@
       if (stageClearLock && time >= stageClearTimer) {
         stageClearLock = false;
         syncStage();
+      }
+      // 💣 젤리 폭탄 도화선 — 0.8초 뒤 펑!! (클리어 팡! 연출 중에는 멈춤)
+      if (cats.length && !stageClearLock && !clearQueue.length) {
+        var boomList = [];
+        for (var bi = 0; bi < cats.length; bi++) {
+          var bc = cats[bi];
+          if (!bc.consumed && bc.special === SPECIAL_BOMB && bc.fuseStarted && time >= bc.fuseEnd) boomList.push(bc);
+        }
+        for (var bk = 0; bk < boomList.length; bk++) explodeBomb(boomList[bk]);
       }
     }
     if (grandBannerUntil && time > grandBannerUntil) {
@@ -1758,6 +2283,10 @@
     var sx = sc * (1 + sq * 0.75 + breathe * breatheAmp);
     var sy = sc * (1 - sq * 0.85 - breathe * breatheAmp * 0.7);
 
+    // 💣 점화된 젤리 폭탄 — 통통 흔들흔들
+    var armed = !held && c.special === SPECIAL_BOMB && c.fuseStarted;
+    var armRamp = armed ? clamp((time - c.fuseAt) / 0.1, 0, 1) : 0;
+
     var rot;
     if (held) {
       rot = Math.sin(time * 2.6 + c.phase) * 0.055;
@@ -1765,6 +2294,11 @@
       rot = clamp(c.body.angularVelocity * 0.008, -0.08, 0.08) + breathe * 0.01;
     } else {
       rot = clamp(c.body.angularVelocity * 0.016, -0.22, 0.22) + breathe * 0.012;
+    }
+    if (armed) {
+      rot += Math.sin(time * 44 + c.phase) * armRamp * 0.14;
+      sx *= 1 + 0.06 * armRamp * Math.sin(time * 36 + c.phase);
+      sy *= 1 - 0.05 * armRamp * Math.sin(time * 36 + c.phase);
     }
 
     // soft contact shadow
@@ -1790,6 +2324,17 @@
       ctx.beginPath(); ctx.arc(px, py, vr * 1.5, 0, TAU); ctx.fill();
     }
 
+    // 🌈 무지개 조커 오라
+    if (c.special === SPECIAL_RAINBOW) {
+      var hue = (time * 140 + c.phase * 40) % 360;
+      var ra = ctx.createRadialGradient(px, py, vr * 0.3, px, py, vr * 1.6);
+      ra.addColorStop(0, 'hsla(' + hue.toFixed(0) + ',100%,80%,0.6)');
+      ra.addColorStop(0.55, 'hsla(' + ((hue + 80) % 360).toFixed(0) + ',100%,74%,0.3)');
+      ra.addColorStop(1, 'hsla(' + ((hue + 160) % 360).toFixed(0) + ',100%,74%,0)');
+      ctx.fillStyle = ra;
+      ctx.beginPath(); ctx.arc(px, py, vr * 1.6, 0, TAU); ctx.fill();
+    }
+
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(rot);
@@ -1799,6 +2344,46 @@
     if (held && cooldown > 0) ctx.globalAlpha = 0.86;
     ctx.drawImage(img, -dw / 2, -dh / 2 + vr * 0.015, dw, dh);
     ctx.restore();
+
+    // 💣 점화된 젤리 폭탄 — 도화선 반짝 불꽃 + 찌직! 점멸 + 남은 시간 카운트다운 링
+    if (armed) {
+      var remain = Math.max(0, c.fuseEnd - time);
+      var blink = Math.sin(time * 42 + c.phase) > 0;
+      var ftx = px + Math.sin(time * 50 + c.phase) * 2.5;
+      var fty = py - vr * 1.12;
+      ctx.save();
+      ctx.translate(ftx, fty);
+      ctx.rotate(time * 12);
+      ctx.fillStyle = blink ? '#fff3a8' : '#ffb83a';
+      ctx.shadowColor = 'rgba(255,180,60,0.95)';
+      ctx.shadowBlur = blink ? 16 : 8;
+      starPath(ctx, (blink ? 9 : 6) * geo.base + vr * 0.08);
+      ctx.fill();
+      ctx.restore();
+      var blinkTxt = Math.floor((time - c.fuseAt) * 10) % 2 === 0;
+      if (blinkTxt) {
+        ctx.save();
+        ctx.font = Math.round(15 * clamp(geo.base, 0.9, 1.25)) + 'px ' + FONT;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        var ftw = ctx.measureText(tr('fuseWord')).width;
+        var txx = clamp(px, geo.x0 + ftw / 2 + 8, geo.x1 - ftw / 2 - 8);
+        var tyy = py - vr * 1.42 - 6 * geo.base;
+        ctx.lineWidth = 4.5; ctx.lineJoin = 'round'; ctx.strokeStyle = '#7a2030';
+        ctx.strokeText(tr('fuseWord'), txx, tyy);
+        ctx.fillStyle = blink ? '#fff3a8' : '#ffd04a';
+        ctx.fillText(tr('fuseWord'), txx, tyy);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = blink ? '#ff5f8f' : '#ffe27a';
+      ctx.lineWidth = 3.2 * geo.base;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(px, py, vr * 1.18, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(remain / c.fuseDur, 0, 1));
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // pop ring & glow for freshly merged cats
     if (!held) {
@@ -1881,11 +2466,11 @@
 
   function drawHeldAndGuide() {
     if (state !== 'playing') return;
-    var lvl = currentLevel;
-    var vr = visualRadius(lvl);
-    var img = SPRITES[lvl - 1];
-    var x = clampAim(aimX, lvl);
-    var hy = heldY(lvl) + Math.sin(time * 3) * 2.0;
+    var pick = currentPick;
+    var vr = pickRadius(pick);
+    var img = pickSprite(pick);
+    var x = clampAim(aimX, pick);
+    var hy = heldY(pick) + Math.sin(time * 3) * 2.0;
     var topY = hy + vr * 0.88, botY = geo.y1 - 3;
 
     // guide rays
@@ -1894,20 +2479,20 @@
     ctx.setLineDash([8 * scale, 9 * scale]);
     ctx.lineDashOffset = -time * 52;
     ctx.lineWidth = 2.6;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.shadowColor = 'rgba(255, 200, 110, 0.95)';
-    ctx.shadowBlur = 7;
+    ctx.strokeStyle = pick.special ? 'rgba(255, 244, 255, 0.96)' : 'rgba(255, 255, 255, 0.92)';
+    ctx.shadowColor = pick.special === SPECIAL_BOMB ? 'rgba(255, 90, 150, 0.95)' : (pick.special === SPECIAL_RAINBOW ? 'rgba(255, 150, 235, 0.95)' : 'rgba(255, 200, 110, 0.95)');
+    ctx.shadowBlur = pick.special ? 10 : 7;
     ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x, botY); ctx.stroke();
     ctx.setLineDash([]); ctx.shadowBlur = 0;
     // landing marker
     var mk = 0.85 + 0.15 * Math.sin(time * 5);
-    ctx.fillStyle = 'rgba(255, 240, 205, 0.36)';
+    ctx.fillStyle = pick.special ? 'rgba(255, 220, 245, 0.42)' : 'rgba(255, 240, 205, 0.36)';
     ctx.beginPath(); ctx.ellipse(x, geo.y1 - 4.5 * scale, vr * 0.88 * mk, 4.6 * scale, 0, 0, TAU); ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'; ctx.lineWidth = 1.3; ctx.stroke();
     ctx.restore();
 
     if (!img) return;
-    drawCat({ level: lvl, vr: vr, img: img, phase: 1.3, hx: x, hy: hy }, true);
+    drawCat({ level: pick.level, special: pick.special, vr: vr, img: img, phase: 1.3, hx: x, hy: hy }, true);
   }
 
   /* ---------------- particles & floaters ---------------- */
@@ -1982,6 +2567,18 @@
           ctx.globalAlpha = (1 - t) * 0.55;
           ctx.fillStyle = p.color;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.6 + 0.8 * e), 0, TAU); ctx.fill();
+          ctx.restore();
+          break;
+        }
+        case 'jelly': {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (1 - t) * 1.6);
+          ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          var js = p.size * (1 - t * 0.35);
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.ellipse(0, 0, js, js * 0.82, 0, 0, TAU); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.beginPath(); ctx.ellipse(-js * 0.28, -js * 0.3, js * 0.28, js * 0.17, -0.5, 0, TAU); ctx.fill();
           ctx.restore();
           break;
         }
@@ -2093,7 +2690,7 @@
       }
     }
     if (engine) rebuildWalls();
-    if (state === 'playing') aimX = clampAim(aimX, currentLevel);
+    if (state === 'playing') aimX = clampAim(aimX, currentPick);
   }
 
   /* ============================================================
@@ -2124,9 +2721,10 @@
     if (e.button != null && e.button !== 0 && e.pointerType === 'mouse') return;
     dragging = true;
     pointerId = e.pointerId;
-    aimX = clampAim(pointerX(e), currentLevel);
+    aimX = clampAim(pointerX(e), currentPick);
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     if (Snd) Snd.unlock();
+    requestMotionPermission();
     e.preventDefault();
   }
 
@@ -2134,10 +2732,10 @@
     if (state !== 'playing') return;
     if (dragging) {
       if (pointerId != null && e.pointerId !== pointerId) return;
-      aimX = clampAim(pointerX(e), currentLevel);
+      aimX = clampAim(pointerX(e), currentPick);
       e.preventDefault();
     } else if (e.pointerType === 'mouse') {
-      aimX = clampAim(pointerX(e), currentLevel);
+      aimX = clampAim(pointerX(e), currentPick);
     }
   }
 
@@ -2147,7 +2745,7 @@
     dragging = false;
     pointerId = null;
     if (state === 'playing') {
-      aimX = clampAim(pointerX(e), currentLevel);
+      aimX = clampAim(pointerX(e), currentPick);
       dropCurrent();
     }
     e.preventDefault();
@@ -2162,9 +2760,9 @@
     if (state !== 'playing') return;
     var step = 14 * geo.base;
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-      aimX = clampAim(aimX - step, currentLevel); e.preventDefault();
+      aimX = clampAim(aimX - step, currentPick); e.preventDefault();
     } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-      aimX = clampAim(aimX + step, currentLevel); e.preventDefault();
+      aimX = clampAim(aimX + step, currentPick); e.preventDefault();
     } else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
       dropCurrent(); e.preventDefault();
     }
@@ -2180,6 +2778,7 @@
     els.score = document.getElementById('score');
     els.best = document.getElementById('best');
     els.nextImg = document.getElementById('nextImg');
+    els.nextOrb = document.getElementById('nextOrb');
     els.dexStrip = document.getElementById('dexStrip');
     els.dexCount = document.getElementById('dexCount');
     els.hint = document.getElementById('hint');
@@ -2207,6 +2806,8 @@
     els.stageBanner = document.getElementById('stageBanner');
     els.stageBannerKicker = document.getElementById('stageBannerKicker');
     els.stageBannerName = document.getElementById('stageBannerName');
+    els.stageBannerUnlock = document.getElementById('stageBannerUnlock');
+    els.stageBannerTheme = document.getElementById('stageBannerTheme');
     els.goStage = document.getElementById('goStage');
     els.shakeBtn = document.getElementById('shakeBtn');
     els.shakeIco = document.getElementById('shakeIco');
@@ -2223,17 +2824,20 @@
     els.dexStrip.innerHTML = html;
   }
 
-  function loadSprites() {
+  function loadThemeSet(themeId, cb) {
+    if (themeReady[themeId]) { if (cb) cb(); return; }
+    var q = themeQueues[themeId] || (themeQueues[themeId] = []);
+    if (cb) q.push(cb);
+    if (q.started) return;
+    q.started = true;
+    var set = SPRITE_SETS[themeId] || (SPRITE_SETS[themeId] = new Array(LEVELS));
+    var theme = themeObj(themeId);
     var left = LEVELS;
-    function done() {
-      if (--left === 0) {
-        spritesReady = true;
-        els.startBtn.disabled = false;
-        els.startBtn.textContent = tr('start');
-        els.startBtn.classList.add('ready');
-        updateHud();
-        if (state === 'title' && pendingDrops.length === 0 && cats.length === 0) setTimeout(buildAttract, 260);
-      }
+    function finish() {
+      if (--left > 0) return;
+      themeReady[themeId] = true;
+      var list = q.slice(); q.length = 0;
+      for (var k = 0; k < list.length; k++) { try { list[k](); } catch (e) {} }
     }
     for (var i = 0; i < LEVELS; i++) {
       (function (idx) {
@@ -2242,15 +2846,56 @@
           var mx = Math.max(im.naturalWidth, im.naturalHeight) || 1;
           im.aw = im.naturalWidth / mx;
           im.ah = im.naturalHeight / mx;
-          SPRITES[idx] = im;
-          // update dex chip & next orb if already pointing there
-          if ((idx + 1) === nextLevel) els.nextImg.src = im.src;
-          done();
+          set[idx] = im;
+          finish();
         };
-        im.onerror = function () { SPRITES[idx] = im; done(); };
-        im.src = spriteSrc(idx + 1);
+        im.onerror = function () { set[idx] = null; finish(); };
+        im.src = theme.src(idx + 1);
       })(i);
     }
+  }
+
+  function loadSpecialSprite(kind, cb) {
+    var im = new Image();
+    im.onload = function () {
+      var mx = Math.max(im.naturalWidth, im.naturalHeight) || 1;
+      im.aw = im.naturalWidth / mx;
+      im.ah = im.naturalHeight / mx;
+      SPECIAL_SPRITES[kind] = im;
+      if (cb) cb();
+    };
+    im.onerror = function () { SPECIAL_SPRITES[kind] = null; if (cb) cb(); };
+    im.src = kind === SPECIAL_RAINBOW ? 'assets/mochi-rainbow.png' : 'assets/mochi-bomb.png';
+  }
+
+  function loadSprites() {
+    var gateTheme = animalThemeForStage(activeStage());
+    var gateLeft = 3;                     // 시작 테마 세트 1콜백 + 🌈💣 스페셜 2콜백
+    function gateDone() {
+      if (--gateLeft === 0) {
+        spritesReady = true;
+        els.startBtn.disabled = false;
+        els.startBtn.textContent = tr('start');
+        els.startBtn.classList.add('ready');
+        refreshDexTheme();
+        updateHud();
+        if (state === 'title' && pendingDrops.length === 0 && cats.length === 0) setTimeout(buildAttract, 260);
+        // 미리보기 중에 바뀐 경우를 위해 한 번 더 갱신
+        refreshDexTheme();
+      }
+    }
+    loadThemeSet(gateTheme, gateDone);
+    // 다음 동물 세트는 백그라운드로 미리 로드 (2스테이지마다 바로 전환)
+    for (var t = 0; t < THEME_CYCLE.length; t++) {
+      (function (tid) {
+        if (tid === gateTheme) return;
+        loadThemeSet(tid, function () {
+          if (currentTheme === tid) { refreshDexTheme(); updateHud(); }
+        });
+      })(THEME_CYCLE[t]);
+    }
+    loadSpecialSprite(SPECIAL_RAINBOW, gateDone);
+    loadSpecialSprite(SPECIAL_BOMB, gateDone);
     // warm the background image cache for every stage
     for (var b = 0; b < BG_SRC.length; b++) {
       (function (src) { var bg = new Image(); bg.src = src; })(BG_SRC[b]);
@@ -2265,6 +2910,7 @@
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onPointerCancel);
+    window.addEventListener('devicemotion', onDeviceMotion);      // 📱 폰을 흔들면 모찌 믹스!
 
     els.startBtn.addEventListener('click', function () { startGame(); });
     els.againBtn.addEventListener('click', function () { startGame(); });
@@ -2323,9 +2969,14 @@
     maxStageEver = Math.max(isFinite(mst) ? clamp(mst, 1, STAGE_COUNT) : 1, stageFromScore(best));
     bgmOn = lsGet(LS_BGM, '1') !== '0';
 
-    // stage background layers + optional ?stage=N preview
+    // stage background layers + optional ?stage=N preview + ?spawn=rainbow|bomb debug
     forcedStage = parseForcedStage();
+    forcedSpawn = parseForcedSpawn();
     stage = forcedStage || 1;
+    currentTheme = animalThemeForStage(activeStage());
+    if (els.app) els.app.setAttribute('data-animal', currentTheme);
+    currentPick = randomSpawnPick();
+    nextPick = randomSpawnPick();
     bgLayers = Array.prototype.slice.call(document.querySelectorAll('.bg-layer'));
     if (bgLayers.length >= 2) {
       var firstBg = bgLayers[0];
@@ -2370,7 +3021,27 @@
           state: state, score: score, best: best, combo: combo, maxLevel: maxLevel,
           merges: mergesCount, drops: dropsCount,
           dangerTimer: +dangerTimer.toFixed(2), dangerActive: dangerActive,
-          currentLevel: currentLevel, nextLevel: nextLevel,
+          currentLevel: currentPick.level, nextLevel: nextPick.level,
+          currentSpecial: currentPick.special, nextSpecial: nextPick.special,
+          currentPick: { level: currentPick.level, special: currentPick.special },
+          nextPick: { level: nextPick.level, special: nextPick.special },
+          theme: currentTheme, themeReady: { cat: !!themeReady.cat, dog: !!themeReady.dog },
+          forcedSpawn: forcedSpawn, specialCfg: specialConfig(activeStage()),
+          specialStats: {
+            spawned: specialStats.spawned, rainbowMerges: specialStats.rainbowMerges, jokerDuo: specialStats.jokerDuo,
+            kingEvolve: specialStats.kingEvolve, bombExplosions: specialStats.bombExplosions, bombKills: specialStats.bombKills,
+            bombProtected: specialStats.bombProtected, specialBonus: specialStats.specialBonus
+          },
+          specials: cats.filter(function (c) { return !c.consumed && c.special; }).map(function (c) {
+            return { special: c.special, kind: SPECIAL_KINDS[c.special], x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), fuse: !!c.fuseStarted, fuseLeft: c.fuseStarted ? +(c.fuseEnd - time).toFixed(2) : null };
+          }),
+          unlockLine: els.stageBannerUnlock ? els.stageBannerUnlock.textContent : '',
+          unlockShown: !!(els.stageBannerUnlock && els.stageBannerUnlock.classList.contains('show')),
+          themeLine: els.stageBannerTheme ? els.stageBannerTheme.textContent : '',
+          themeLineShown: !!(els.stageBannerTheme && els.stageBannerTheme.classList.contains('show')),
+          nextOrbClass: els.nextOrb ? els.nextOrb.className : '',
+          nextOrbSpecial: els.nextOrb ? els.nextOrb.getAttribute('data-special') : '',
+          nextImgSrc: els.nextImg ? els.nextImg.getAttribute('src') : '',
           discovered: Array.from(discovered),
           spritesReady: spritesReady, lang: lang, muted: muted, bgmOn: bgmOn,
           bgm: (Snd && Snd.bgmState) ? Snd.bgmState() : null,
@@ -2378,44 +3049,78 @@
           maxStageEver: maxStageEver, forcedStage: forcedStage, bgStage: bgShownStage,
           stageClearLock: stageClearLock, clearPending: clearQueue.length, clearBonus: clearBonusTotal, grandMaster: grandMaster,
           shakesLeft: shakesLeft, shakesTotal: shakesTotal, shakeCooldown: +shakeCooldown.toFixed(2), shakeAnimT: +shakeAnimT.toFixed(2), adBusy: adBusy, adsPaused: adsPaused,
+          shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
+          motion: {
+            supported: typeof window.DeviceMotionEvent !== 'undefined', permission: motionPermission, asked: motionAsked,
+            events: motionEvents, lastDelta: motionLastDelta, locked: time < motionReadyAt, readyIn: Math.max(0, +(motionReadyAt - time).toFixed(2)),
+            threshold: DEVICE_SHAKE_THRESHOLD, cooldown: DEVICE_SHAKE_COOLDOWN
+          },
           stageName: stageName(activeStage()),
           stageBase: stageDef(activeStage()).base, stageTint: stageDef(activeStage()).tint, stageAmb: stageDef(activeStage()).amb,
           stageCount: els.stageCount ? els.stageCount.textContent : '',
           stageFill: els.stageFill ? els.stageFill.style.width : '',
           stageBannerShown: !!(els.stageBanner && els.stageBanner.classList.contains('show')),
           cats: cats.filter(function (c) { return !c.consumed; }).map(function (c) {
-            return { level: c.level, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr) };
+            return { level: c.level, special: c.special, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), fuse: !!c.fuseStarted, img: (c.img && c.img.src) ? String(c.img.src).split('/').pop() : '' };
           }),
           geo: {
             x0: Math.round(g.x0 || 0), x1: Math.round(g.x1 || 0), y0: Math.round(g.y0 || 0), y1: Math.round(g.y1 || 0),
-            dangerY: Math.round(g.dangerY || 0), spawnY: Math.round(heldY(currentLevel)), scale: +(g.scale || 0).toFixed(3)
+            dangerY: Math.round(g.dangerY || 0), spawnY: Math.round(heldY(currentPick)), scale: +(g.scale || 0).toFixed(3)
           },
-          floaters: floaters.length, particles: particles.length
+          floaters: floaters.length, particles: particles.length,
+          floaterTexts: floaters.map(function (f) { return f.text; }),
+          particleTypes: (function () { var o = {}; for (var pi = 0; pi < particles.length; pi++) { var pt = particles[pi].type; o[pt] = (o[pt] || 0) + 1; } return o; })(),
+          shakeTime: +shakeTime.toFixed(2)
         };
       },
       start: function () { startGame(); },
       dropAt: function (x) {
         if (state !== 'playing') return false;
-        aimX = clampAim(x, currentLevel);
+        aimX = clampAim(x, currentPick);
         cooldown = 0;
         return dropCurrent();
       },
       dropLevel: function (level, x) {
         if (state !== 'playing') return false;
-        currentLevel = clamp(level | 0, 1, LEVELS);
-        aimX = clampAim(x == null ? (geo.x0 + geo.x1) / 2 : x, currentLevel);
+        currentPick = { level: clamp(level | 0, 1, LEVELS), special: SPECIAL_NONE };
+        aimX = clampAim(x == null ? (geo.x0 + geo.x1) / 2 : x, currentPick);
         cooldown = 0;
         return dropCurrent();
       },
+      dropSpecial: function (kind, x) {
+        if (state !== 'playing') return false;
+        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        currentPick = { level: 0, special: sp };
+        aimX = clampAim(x == null ? (geo.x0 + geo.x1) / 2 : x, currentPick);
+        cooldown = 0;
+        return dropCurrent();
+      },
+      spawnSpecial: function (kind, x, y) {
+        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        var c = addCat(0, x == null ? (geo.x0 + geo.x1) / 2 : x, y == null ? geo.y0 + 60 : y, { special: sp });
+        return { special: c.special, r: Math.round(c.pr) };
+      },
+      pinSpecial: function (kind, x, y) {
+        var sp = (kind === SPECIAL_RAINBOW || kind === 'rainbow' || kind === 'joker') ? SPECIAL_RAINBOW : SPECIAL_BOMB;
+        var c = addCat(0, x == null ? (geo.x0 + geo.x1) / 2 : x, y == null ? geo.dangerY - 18 : y, { special: sp });
+        M.Body.setStatic(c.body, true);
+        c.born = time - 10;
+        return true;
+      },
       setCurrent: function (level) {
-        currentLevel = clamp(level | 0, 1, LEVELS);
+        currentPick = { level: clamp(level | 0, 1, LEVELS), special: SPECIAL_NONE };
         heldAppearT = time;
         updateHud();
       },
       setNext: function (level) {
-        nextLevel = clamp(level | 0, 1, LEVELS);
+        nextPick = { level: clamp(level | 0, 1, LEVELS), special: SPECIAL_NONE };
         updateHud();
       },
+      setNextSpecial: function (kind) {
+        nextPick = { level: 0, special: (kind === 'rainbow' || kind === 'joker' || kind === SPECIAL_RAINBOW) ? SPECIAL_RAINBOW : SPECIAL_BOMB };
+        updateHud();
+      },
+      setTheme: function (id) { setAnimalTheme(id, {}); return currentTheme; },
       spawn: function (level, x, y) {
         var c = addCat(clamp(level | 0, 1, LEVELS), x, y == null ? geo.y0 + 60 : y, { drop: true });
         if (state === 'playing') discover(c.level);
@@ -2435,6 +3140,8 @@
         n = clamp(n | 0, 1, STAGE_COUNT);
         if (state === 'playing') {
           score = STAGE_CUM[n - 1]; stage = n; grandMaster = false;
+          var th = animalThemeForStage(n);
+          if (th !== currentTheme) setAnimalTheme(th, { keepDiscovered: true });
           setStageBg(n, true); buildAmbient(); updateHud(); refreshShakeUI();
         }
         return activeStage();

@@ -277,11 +277,44 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 .next-dots i { width: 4px; height: 4px; border-radius: 50%; background: #e2ab6b; }
 .next-orb {
   width: 46px; height: 46px; border-radius: 50%;
-  display: grid; place-items: center; overflow: hidden;
+  display: grid; place-items: center; overflow: hidden; position: relative;
   background: radial-gradient(circle at 35% 28%, #ffffff, #ffe8c6 70%, #f6cd97);
   box-shadow: inset 0 0 0 2px #eec48a, 0 3px 7px rgba(90, 50, 20, .18);
+  transition: box-shadow .2s;
 }
 .next-orb img { width: 40px; height: 40px; object-fit: contain; display: block; }
+.next-spark {
+  position: absolute; top: 0; right: 1px; z-index: 2;
+  font-size: 12px; line-height: 1; pointer-events: none;
+  opacity: 0; transform: scale(.4) rotate(-20deg); transition: opacity .2s, transform .2s;
+  filter: drop-shadow(0 1px 2px rgba(120, 60, 20, .4));
+}
+.next-orb.special .next-spark { opacity: 1; transform: scale(1); animation: nextSparkPulse .6s ease-in-out infinite alternate; }
+.next-orb.special-rainbow {
+  box-shadow: inset 0 0 0 2px #ffd76a, 0 0 0 2px #ffffff, 0 0 12px 3px rgba(255, 120, 220, .8), 0 3px 7px rgba(90, 50, 20, .18);
+  animation: nextRainbowGlow .8s ease-in-out infinite alternate;
+}
+.next-orb.special-bomb {
+  box-shadow: inset 0 0 0 2px #ff7aa8, 0 0 0 2px #ffffff, 0 0 12px 3px rgba(255, 80, 140, .85), 0 3px 7px rgba(90, 50, 20, .18);
+  animation: nextBombGlow .34s ease-in-out infinite alternate;
+}
+.next-orb.special-rainbow img, .next-orb.special-bomb img { animation: nextSpecialWiggle .9s ease-in-out infinite; }
+@keyframes nextRainbowGlow {
+  0% { box-shadow: inset 0 0 0 2px #ffd76a, 0 0 0 2px #fff, 0 0 8px 2px rgba(255, 120, 220, .65); transform: scale(1); }
+  100% { box-shadow: inset 0 0 0 2px #ffd76a, 0 0 0 2px #fff, 0 0 15px 5px rgba(120, 220, 255, .95); transform: scale(1.05); }
+}
+@keyframes nextBombGlow {
+  0% { box-shadow: inset 0 0 0 2px #ff7aa8, 0 0 0 2px #fff, 0 0 7px 2px rgba(255, 80, 140, .6); transform: scale(1); }
+  100% { box-shadow: inset 0 0 0 2px #ff7aa8, 0 0 0 2px #fff, 0 0 14px 5px rgba(255, 190, 80, .95); transform: scale(1.06); }
+}
+@keyframes nextSparkPulse {
+  from { transform: scale(.82) rotate(-10deg); opacity: .75; }
+  to { transform: scale(1.18) rotate(10deg); opacity: 1; }
+}
+@keyframes nextSpecialWiggle {
+  0%, 100% { transform: rotate(-5deg) scale(1.02); }
+  50% { transform: rotate(5deg) scale(1.07); }
+}
 
 /* ---------------- stage / canvas ---------------- */
 .stage {
@@ -353,11 +386,24 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
   animation: stageBannerIn 2.7s cubic-bezier(.2, .9, .3, 1) forwards;
 }
 @keyframes stageBannerIn {
-  0% { opacity: 0; transform: scale(.45) translateY(12px) rotate(-3deg); }
-  10% { opacity: 1; transform: scale(1.12) translateY(0) rotate(1.5deg); }
-  22% { transform: scale(1) rotate(0); }
-  80% { opacity: 1; transform: translateY(0) scale(1); }
-  100% { opacity: 0; transform: translateY(-20px) scale(1.04); }
+  0% { opacity: 0; transform: translateY(14px); }
+  10% { opacity: 1; transform: translateY(-2px); }
+  20% { transform: translateY(0); }
+  80% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-20px); }
+}
+/* 팝! 은 배너 전체가 아니라 각 알약에만 — 화면 밖 가로 오버플로 0 */
+.stage-banner.show .stage-banner-kicker { animation: bannerKickerPop .5s cubic-bezier(.2, .9, .3, 1) both; }
+.stage-banner.show .stage-banner-name { animation: bannerNamePop .5s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes bannerKickerPop {
+  0% { transform: scale(.5) rotate(-3deg); }
+  60% { transform: scale(1.12) rotate(1.5deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes bannerNamePop {
+  0% { transform: scale(.55); }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); }
 }
 .stage-banner-kicker {
   font-size: clamp(15px, 4.8vw, 21px); letter-spacing: 2.5px; line-height: 1.1;
@@ -381,6 +427,34 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 .stage-banner[data-stage="3"] .stage-banner-name { color: #2c355f; box-shadow: 0 4px 14px rgba(20, 25, 70, .38), inset 0 0 0 2px rgba(150, 165, 255, .95); }
 .stage-banner[data-stage="4"] .stage-banner-name { box-shadow: 0 4px 14px rgba(150, 60, 100, .3), inset 0 0 0 2px rgba(255, 170, 205, .95); }
 .stage-banner[data-stage="5"] .stage-banner-name { color: #5a3208; box-shadow: 0 4px 14px rgba(140, 90, 10, .36), inset 0 0 0 2px rgba(255, 214, 110, .95); }
+/* STAGE UP 배너 하단 — 동물 테마 전환 알림 + 스페셜 해금/강화 한 줄 */
+.stage-banner-theme {
+  display: none; max-width: 100%;
+  padding: 4px 15px 5px;
+  border-radius: 999px;
+  font-size: clamp(14px, 4.4vw, 19px); line-height: 1.15; letter-spacing: .3px;
+  color: #5b2f0d;
+  background: linear-gradient(180deg, #fffaf0, #ffe6c2);
+  box-shadow: 0 3px 10px rgba(60, 25, 5, .28), inset 0 0 0 2px #ffb35c;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stage-banner-theme.show { display: inline-block; animation: bannerLinePop .42s cubic-bezier(.2, .9, .3, 1) both; }
+.stage-banner-unlock {
+  display: none; max-width: 100%;
+  padding: 3px 12px 4px;
+  border-radius: 999px;
+  font-size: clamp(11.5px, 3.6vw, 15px); line-height: 1.2; letter-spacing: .1px;
+  color: #ffffff;
+  background: linear-gradient(90deg, #ff7cb5, #ffb44d 45%, #8f7bff);
+  box-shadow: 0 3px 9px rgba(70, 25, 60, .32), inset 0 0 0 1px rgba(255, 255, 255, .55);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stage-banner-unlock.show { display: inline-block; animation: bannerLinePop .42s .08s cubic-bezier(.2, .9, .3, 1) both; }
+.stage-banner-unlock[data-kind="new"] { background: linear-gradient(90deg, #ff5f96, #ff9a4d 50%, #ffcf3f); }
+@keyframes bannerLinePop {
+  0% { opacity: 0; transform: translateY(8px) scale(.7); }
+  100% { opacity: 1; transform: none; }
+}
 
 .grand-banner.show { animation: grandIn 2.6s ease-out forwards; }
 @keyframes grandIn {

@@ -27,12 +27,12 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261226c">
+  <link rel="stylesheet" href="styles.css?v=20261226d">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20261226c" defer></script>
-  <script src="js/audio.js?v=20261226c" defer></script>
-  <script src="js/ads.js?v=20261226c" defer></script>
-  <script src="js/game.js?v=20261226c" defer></script>
+  <script src="js/i18n.js?v=20261226d" defer></script>
+  <script src="js/audio.js?v=20261226d" defer></script>
+  <script src="js/ads.js?v=20261226d" defer></script>
+  <script src="js/game.js?v=20261226d" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -88,8 +88,9 @@
           <span class="hud-label" data-i18n="next">다음</span>
           <span class="next-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         </div>
-        <div class="next-orb">
+        <div class="next-orb" id="nextOrb" data-special="">
           <img id="nextImg" src="assets/cat-01.png" alt="">
+          <span class="next-spark" aria-hidden="true">✨</span>
         </div>
       </div>
     </div>
@@ -105,6 +106,8 @@
     <div class="stage-banner" id="stageBanner" aria-live="polite" data-stage="1">
       <span class="stage-banner-kicker" id="stageBannerKicker">STAGE 2!</span>
       <span class="stage-banner-name" id="stageBannerName">노을 디저트 카페</span>
+      <span class="stage-banner-theme" id="stageBannerTheme" aria-live="polite"></span>
+      <span class="stage-banner-unlock" id="stageBannerUnlock" aria-live="polite"></span>
     </div>
 
     <!-- 진화 도감 미니 바 -->

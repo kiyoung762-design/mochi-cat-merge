@@ -188,6 +188,36 @@
     }
   }
 
+  /* 🌈 무지개 조커 — 맑은 하프/차임 글리스산도 */
+  function rainbow() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.006;
+    var notes = [1046.5, 1318.51, 1567.98, 2093.0, 2349.32, 2637.02, 3135.96];
+    for (var i = 0; i < notes.length; i++) bell(notes[i], t + i * 0.055, 0.55, 0.19, 1.15);
+    for (var k = 0; k < 6; k++) bell(1568 + Math.random() * 1500, t + 0.36 + Math.random() * 0.42, 0.24, 0.05, 0.6);
+    noise(t, 0.1, 0.025, 6500);
+  }
+
+  /* 💣 젤리 폭탄 — 도화선 찌직! 점멸 */
+  function bombFuse() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    for (var i = 0; i < 10; i++) noise(t + i * 0.07 + Math.random() * 0.02, 0.028, 0.06 + Math.random() * 0.05, 3600 + Math.random() * 1800);
+    tone('triangle', 1400, 2500, t, 0.55, 0.045);
+  }
+
+  /* 💣 펑!! — 묵직한 팝 + 젤리 스파클 */
+  function boom() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    tone('sine', 210, 42, t, 0.34, 0.34);
+    tone('triangle', 340, 82, t, 0.2, 0.15);
+    noise(t, 0.22, 0.22, 1300);
+    noise(t + 0.012, 0.1, 0.1, 4200);
+    bell(1567.98, t + 0.06, 0.34, 0.1, 1.0);
+    bell(2093.0, t + 0.13, 0.3, 0.07, 0.8);
+  }
+
   function gameover() {
     if (!ready()) return;
     var t = ctx.currentTime + 0.01;
@@ -334,6 +364,9 @@
     shake: shake,
     clearPop: clearPop,
     stageUp: stageUp,
+    rainbow: rainbow,
+    bombFuse: bombFuse,
+    boom: boom,
     gameover: gameover,
     initBgm: initBgm,
     setBgmOn: setBgmOn,
