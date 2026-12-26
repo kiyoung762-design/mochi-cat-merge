@@ -95,7 +95,7 @@
   var CLEAR_BONUS = [20, 40, 70, 110, 160, 220, 300, 400, 520, 660, 850];
   var CLEAR_BONUS_CAP_RATIO = 0.20;
   // 📱 흔들기 스킬 — 스마트폰 흔들기(DeviceMotion)가 기본! 버튼은 보조/수동 폴백
-  var SHAKE_FREE_PER_RUN = 3;          // 무료 3회 (3→2→1→0), 4번째부터 📺 보상형 광고
+  var SHAKE_FREE_PER_RUN = 7;          // 무료 7회 (7→6→5→4→3→2→1→0), 8번째부터 📺 보상형 광고
   var SHAKE_STAGE_BONUS = 1;           // STAGE UP 마다 +1회
   var SHAKE_COOLDOWN = 1.5;
   var SHAKE_DUR = 1.05;
@@ -1160,7 +1160,7 @@
     requestShake('motion');
   }
 
-  // 무료 3회 → 4번째부터 보상형 광고 모달 → 완료 시 즉시 흔들기
+  // 무료 7회 → 8번째부터 보상형 광고 모달 → 완료 시 즉시 흔들기
   function requestShake(source) {
     if (state !== 'playing' || adBusy || adsPaused) return false;
     if (shakeCooldown > 0) return false;
