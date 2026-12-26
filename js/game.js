@@ -399,6 +399,7 @@
     if (!els.score) return;
     els.score.textContent = fmt(score);
     els.best.textContent = fmt(Math.max(best, score));
+    if (els.coverBest) els.coverBest.textContent = fmt(Math.max(best, score));
     els.nextImg.src = spriteSrc(nextLevel);
     els.nextImg.alt = catName(nextLevel);
     els.dexCount.textContent = state === 'title' ? String(LEVELS) : String(discovered.size);
@@ -1416,6 +1417,11 @@
      ============================================================ */
   function resize() {
     if (!els.stage) return;
+    // title cover: on frames wider than the 9:16 artwork, show it whole over a soft blurred fill
+    if (els.titleOverlay && els.app) {
+      var fr = els.app.getBoundingClientRect();
+      els.titleOverlay.classList.toggle('wide', fr.height > 0 && (fr.width / fr.height) > 0.575);
+    }
     var rect = els.stage.getBoundingClientRect();
     var w = Math.max(200, Math.round(rect.width));
     var h = Math.max(200, Math.round(rect.height));
@@ -1534,6 +1540,7 @@
     els.grandBanner = document.getElementById('grandBanner');
     els.titleOverlay = document.getElementById('titleOverlay');
     els.startBtn = document.getElementById('startBtn');
+    els.coverBest = document.getElementById('coverBest');
     els.overModal = document.getElementById('overModal');
     els.goScore = document.getElementById('goScore');
     els.goBest = document.getElementById('goBest');

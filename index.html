@@ -25,12 +25,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
+  <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261226">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js" defer></script>
-  <script src="js/audio.js" defer></script>
-  <script src="js/game.js" defer></script>
+  <script src="js/i18n.js?v=20261226" defer></script>
+  <script src="js/audio.js?v=20261226" defer></script>
+  <script src="js/game.js?v=20261226" defer></script>
 </head>
 <body>
   <div class="app title-mode" id="app">
@@ -40,6 +41,11 @@
       <div class="brand">
         <span class="brand-badge"><img src="assets/cat-11.png" alt=""></span>
         <span class="brand-name">MOCHI CAT MERGE</span>
+      </div>
+      <div class="cover-best" id="coverBestWrap">
+        <span class="best-star" aria-hidden="true">★</span>
+        <span data-i18n="best">최고</span>
+        <b id="coverBest">0</b>
       </div>
       <div class="top-actions">
         <div class="lang-switch" role="group" aria-label="Language">
@@ -100,20 +106,17 @@
       <span>© DAONSOFT</span>
     </footer>
 
-    <!-- 타이틀 오버레이 -->
+    <!-- 타이틀 오버레이 · 대표 모찌 캣 키비주얼 표지 -->
     <div class="overlay title-overlay" id="titleOverlay" aria-hidden="false">
+      <img class="cover-art" src="assets/cover-mochi.jpg?v=1" alt="" draggable="false">
+      <div class="cover-shade" aria-hidden="true"></div>
       <div class="logo-block">
-        <div class="logo-kicker">
-          <img src="assets/cat-11.png" alt="" aria-hidden="true">
-          <span data-i18n="subtitle">모찌 캣 머지</span>
-        </div>
         <h1 class="logo">
-          <span class="logo-line l1" data-i18n="title1">MOCHI CAT</span>
-          <span class="logo-line l2" data-i18n="title2">MERGE</span>
+          <span class="logo-text" data-i18n="coverTitle">모찌 캣 머지</span>
         </h1>
         <p class="tagline" data-i18n="tagline">떡고양이를 합쳐 그랜드 왕모찌를 만들어요!</p>
       </div>
-      <button type="button" id="startBtn" class="btn-start" disabled data-i18n="loading">준비 중...</button>
+      <button type="button" id="startBtn" class="btn-start jelly" disabled data-i18n="loading">준비 중...</button>
     </div>
 
     <!-- 게임 오버 모달 -->
