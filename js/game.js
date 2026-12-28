@@ -32,6 +32,8 @@
   var LS_COLL = 'mochi.collection';
   var LS_UNLOCKED_THEMES = 'mochi.themesUnlocked';
   var LS_THEME_PREF = 'mochi.themePref';
+  var LS_CLEAR_ALBUM = 'mochi.clearAlbum';   // 🖼️ 클리어 앨범 — 클리어한 테마 영구 해금
+  var CLEAR_CARD_AUTO_MS = 2200;             // 🎨 STAGE CLEAR 일러스트 카드 자동 닫힘
   var LS_TITLES = 'mochi.titles';
   var LS_TITLE_EQ = 'mochi.titleEquip';
   var LS_TOP5 = 'mochi.top5';
@@ -199,6 +201,19 @@
     dino: { id: 'dino', emoji: '🦕', nameKey: 'animalDino', catsKey: 'dinoCats', procedural: true },
     sweet: { id: 'sweet', emoji: '🍰', nameKey: 'animalSweet', catsKey: 'sweetCats', procedural: true }
   };
+
+  /* ---------------- 🖼️ 클리어 앨범 — STAGE CLEAR 보상 동물 일러스트 7종 ---------------- */
+  // 클리어한 스테이지의 테마 일러스트를 축하 카드로 띄우고, 도감 모달 「🖼️ 클리어 앨범」에 영구 해금한다
+  var CLEAR_ART = {
+    cat:   { src: 'assets/clear/clear_01_cat.webp',    thumb: 'assets/clear/thumb_01_cat.webp',    sil: 'assets/clear/sil_01_cat.webp',    titleKey: 'clearTitleCat' },
+    dog:   { src: 'assets/clear/clear_02_dog.webp',    thumb: 'assets/clear/thumb_02_dog.webp',    sil: 'assets/clear/sil_02_dog.webp',    titleKey: 'clearTitleDog' },
+    bunny: { src: 'assets/clear/clear_03_bunny.webp',  thumb: 'assets/clear/thumb_03_bunny.webp',  sil: 'assets/clear/sil_03_bunny.webp',  titleKey: 'clearTitleBunny' },
+    bear:  { src: 'assets/clear/clear_04_bear.webp',   thumb: 'assets/clear/thumb_04_bear.webp',   sil: 'assets/clear/sil_04_bear.webp',   titleKey: 'clearTitleBear' },
+    fox:   { src: 'assets/clear/clear_05_fox.webp',    thumb: 'assets/clear/thumb_05_fox.webp',    sil: 'assets/clear/sil_05_fox.webp',    titleKey: 'clearTitleFox' },
+    dino:  { src: 'assets/clear/clear_06_dino.webp',   thumb: 'assets/clear/thumb_06_dino.webp',   sil: 'assets/clear/sil_06_dino.webp',   titleKey: 'clearTitleDino' },
+    sweet: { src: 'assets/clear/clear_07_sweets.webp', thumb: 'assets/clear/thumb_07_sweets.webp', sil: 'assets/clear/sil_07_sweets.webp', titleKey: 'clearTitleSweet' }
+  };
+  var clearAlbum = [];                       // 클리어한 테마 id (localStorage 영구 저장)
 
   /* ---------------- ① ⏱️ 2분 타임어택 & 피버 폭발 ---------------- */
   var TA_DURATION = 120;            // 120초 카운트다운
@@ -379,6 +394,8 @@
   var resultTitleKey = 'gameover';
   var modalOpenId = null;            // 'dex' | 'daily' | null
   var toastTimerId = 0, shareFlashTimer = 0;
+  var clearCardShown = false, clearCardTimer = 0, clearCardHideTimer = 0, clearCardTheme = '', clearCardInfo = null;
+  var albumOpen = false, albumViewTheme = '';
 
   /* ============================================================
      I18N
@@ -986,6 +1003,169 @@
     }, 1700);
   }
 
+  /* ============================================================
+     🖼️ 클리어 앨범 — STAGE CLEAR 동물 일러스트 7종 (localStorage 영구 해금)
+     ============================================================ */
+  function escAttr(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function clearAlbumHas(themeId) { return clearAlbum.indexOf(themeId) >= 0; }
+  function addClearAlbum(themeId) {
+    if (!CLEAR_ART[themeId] || clearAlbum.indexOf(themeId) >= 0) return false;
+    clearAlbum.push(themeId);
+    try { lsSet(LS_CLEAR_ALBUM, JSON.stringify(clearAlbum)); } catch (e) {}
+    updateAlbumCount();
+    return true;
+  }
+  function updateAlbumCount() {
+    if (els.albumCount) els.albumCount.textContent = albumUnlockedCount() + ' / ' + THEME_CYCLE.length;
+  }
+  function loadClearAlbum() {
+    clearAlbum = [];
+    try {
+      var a = JSON.parse(lsGet(LS_CLEAR_ALBUM, '[]'));
+      if (Array.isArray(a)) for (var i = 0; i < a.length; i++) if (CLEAR_ART[a[i]] && clearAlbum.indexOf(a[i]) < 0) clearAlbum.push(a[i]);
+    } catch (e) {}
+    // 업데이트 전에 자동 순환으로 이미 돌파한 스테이지가 있으면 그 테마들도 앨범에 복원
+    if (themePref === 'auto') {
+      var cleared = Math.min(STAGE_COUNT - 1, Math.max(0, maxStageEver - 1));
+      for (var n = 1; n <= cleared; n++) addClearAlbum(autoThemeForStage(n));
+    }
+    updateAlbumCount();
+  }
+  function albumUnlockedCount() {
+    var c = 0;
+    for (var i = 0; i < THEME_CYCLE.length; i++) if (clearAlbumHas(THEME_CYCLE[i])) c++;
+    return c;
+  }
+  function clearTitleFor(themeId) { var a = CLEAR_ART[themeId]; return a ? tr(a.titleKey) : ''; }
+  function clearStageLine(stageN) { return fmtT('clearStageSub', { n: clamp(stageN | 0, 1, STAGE_COUNT), name: stageName(stageN) }); }
+
+  function renderAlbumGrid() {
+    if (!els.albumGrid) return;
+    var h = '';
+    for (var i = 0; i < THEME_CYCLE.length; i++) {
+      var id = THEME_CYCLE[i];
+      var art = CLEAR_ART[id];
+      if (!art) continue;
+      var t = themeObj(id);
+      var st = firstStageForTheme(id);
+      if (clearAlbumHas(id)) {
+        h += '<button type="button" class="album-cell on" data-album="' + id + '" aria-label="' + escAttr(clearTitleFor(id)) + '">' +
+          '<span class="album-thumb"><img src="' + art.thumb + '" alt="" draggable="false"><span class="album-star" aria-hidden="true">✨</span></span>' +
+          '<span class="album-name">' + t.emoji + ' ' + escAttr(tr(t.nameKey)) + '</span></button>';
+      } else {
+        h += '<button type="button" class="album-cell locked" data-album="' + id + '" data-locked="1" aria-label="' + escAttr(fmtT('albumLockedAria', { n: st })) + '">' +
+          '<span class="album-thumb"><img src="' + art.sil + '" alt="" draggable="false"><span class="album-lock" aria-hidden="true">🔒</span></span>' +
+          '<span class="album-name">' + escAttr(fmtT('themeLocked', { n: st })) + '</span></button>';
+      }
+    }
+    els.albumGrid.innerHTML = h;
+    updateAlbumCount();
+  }
+
+  function paintClearCard() {
+    var info = clearCardInfo;
+    if (!info || !CLEAR_ART[info.theme]) return;
+    if (els.clearCardImg) {
+      var src = CLEAR_ART[info.theme].src;
+      if (els.clearCardImg.getAttribute('src') !== src) els.clearCardImg.src = src;
+      els.clearCardImg.alt = clearTitleFor(info.theme);
+    }
+    if (els.clearCardKicker) els.clearCardKicker.textContent = info.isFinal ? tr('clearGrandKicker') : tr('clearKicker');
+    if (els.clearCardTitle) els.clearCardTitle.textContent = clearTitleFor(info.theme);
+    if (els.clearCardSub) els.clearCardSub.textContent = clearStageLine(info.stage);
+    if (els.clearCardNext) els.clearCardNext.textContent = info.isFinal ? tr('clearContinue') : tr('clearNext');
+    if (els.clearCardBadge) {
+      els.clearCardBadge.textContent = tr('clearAlbumSaved');
+      els.clearCardBadge.classList.toggle('on', !!info.isNew);
+    }
+  }
+
+  function clearCardConfettiBurst() {
+    var box = els.clearCardConfetti;
+    if (!box) return;
+    var cols = ['#ff7aa8', '#ffd24a', '#8fe2b0', '#8fd3ff', '#c9a2ff', '#ff9f6b', '#ffffff'];
+    var h = '';
+    for (var i = 0; i < 18; i++) {
+      var ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.7;        // 위쪽 반원으로 팡!
+      var dist = 74 + Math.random() * 112;
+      var dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist + 26;
+      var rot = Math.round(Math.random() * 720 - 360);
+      var dur = (0.85 + Math.random() * 0.5).toFixed(2);
+      var dl = (Math.random() * 0.12).toFixed(2);
+      var w = 5 + ((Math.random() * 4) | 0), hh = 4 + ((Math.random() * 3) | 0);
+      h += '<i style="left:' + (45 + Math.random() * 10).toFixed(1) + '%;top:' + (42 + Math.random() * 12).toFixed(1) + '%;width:' + w + 'px;height:' + hh + 'px;background:' + cols[i % cols.length] + ';--dx:' + dx.toFixed(0) + 'px;--dy:' + dy.toFixed(0) + 'px;--rot:' + rot + 'deg;--dur:' + dur + 's;--dl:' + dl + 's"></i>';
+    }
+    box.innerHTML = h;
+  }
+
+  function showClearCard(themeId, clearedStage, isFinal, isNewAlbum) {
+    if (!els.clearCard || !CLEAR_ART[themeId] || state !== 'playing') return false;
+    if (clearCardTimer) { clearTimeout(clearCardTimer); clearCardTimer = 0; }
+    if (clearCardHideTimer) { clearTimeout(clearCardHideTimer); clearCardHideTimer = 0; }
+    clearCardTheme = themeId;
+    clearCardInfo = { theme: themeId, stage: clearedStage, isFinal: !!isFinal, isNew: !!isNewAlbum };
+    paintClearCard();
+    els.clearCard.classList.remove('out', 'show');
+    void els.clearCard.offsetWidth;
+    els.clearCard.classList.add('show');
+    els.clearCard.setAttribute('aria-hidden', 'false');
+    clearCardShown = true;
+    clearCardConfettiBurst();
+    clearCardTimer = setTimeout(function () { clearCardTimer = 0; hideClearCard(true); }, CLEAR_CARD_AUTO_MS);   // 2.2초 자동 닫힘
+    return true;
+  }
+
+  function hideClearCard(animated) {
+    if (clearCardTimer) { clearTimeout(clearCardTimer); clearCardTimer = 0; }
+    if (!els.clearCard) { clearCardShown = false; return; }
+    if (!els.clearCard.classList.contains('show') && !els.clearCard.classList.contains('out')) { clearCardShown = false; return; }
+    if (els.clearCard.classList.contains('out')) return;
+    if (animated) {
+      els.clearCard.classList.add('out');
+      if (clearCardHideTimer) clearTimeout(clearCardHideTimer);
+      clearCardHideTimer = setTimeout(function () {
+        clearCardHideTimer = 0;
+        els.clearCard.classList.remove('show', 'out');
+        els.clearCard.setAttribute('aria-hidden', 'true');
+        if (els.clearCardConfetti) els.clearCardConfetti.innerHTML = '';
+        clearCardShown = false;
+      }, 210);
+    } else {
+      if (clearCardHideTimer) { clearTimeout(clearCardHideTimer); clearCardHideTimer = 0; }
+      els.clearCard.classList.remove('show', 'out');
+      els.clearCard.setAttribute('aria-hidden', 'true');
+      if (els.clearCardConfetti) els.clearCardConfetti.innerHTML = '';
+      clearCardShown = false;
+    }
+  }
+
+  function paintAlbumView() {
+    var id = albumViewTheme;
+    if (!CLEAR_ART[id] || !els.albumViewer) return;
+    if (els.albumViewImg) { els.albumViewImg.src = CLEAR_ART[id].src; els.albumViewImg.alt = clearTitleFor(id); }
+    if (els.albumViewKicker) els.albumViewKicker.textContent = tr('clearKicker');
+    if (els.albumViewTitle) els.albumViewTitle.textContent = clearTitleFor(id);
+    if (els.albumViewSub) els.albumViewSub.textContent = clearStageLine(firstStageForTheme(id));
+  }
+  function openAlbumView(themeId) {
+    if (!CLEAR_ART[themeId] || !clearAlbumHas(themeId) || !els.albumViewer) return false;
+    albumViewTheme = themeId;
+    paintAlbumView();
+    els.albumViewer.classList.add('show');
+    els.albumViewer.setAttribute('aria-hidden', 'false');
+    albumOpen = true;
+    return true;
+  }
+  function closeAlbumView() {
+    if (els.albumViewer) {
+      els.albumViewer.classList.remove('show');
+      els.albumViewer.setAttribute('aria-hidden', 'true');
+    }
+    albumOpen = false;
+  }
+
   /* ---------------- 모달: 도감·칭호 / 오늘의 도전 ---------------- */
   function themeChipsHtml(themeId) {
     var arr = collection[themeId] || [];
@@ -1036,6 +1216,7 @@
         '</div>';
     }
     if (els.titleList) els.titleList.innerHTML = th;
+    renderAlbumGrid();
   }
   function renderDailyModal() {
     if (!els.dailyModal || !els.questList) return;
@@ -1064,6 +1245,7 @@
   function openModal(id) {
     var el = id === 'dex' ? els.dexModal : (id === 'daily' ? els.dailyModal : null);
     if (!el) return;
+    if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
     modalOpenId = id;
     if (id === 'dex') renderDexModal(); else renderDailyModal();
     el.classList.add('show');
@@ -1071,6 +1253,7 @@
     refreshShakeUI();
   }
   function closeModal() {
+    if (albumOpen) closeAlbumView();
     if (!modalOpenId) return;
     if (els.dexModal) { els.dexModal.classList.remove('show'); els.dexModal.setAttribute('aria-hidden', 'true'); }
     if (els.dailyModal) { els.dailyModal.classList.remove('show'); els.dailyModal.setAttribute('aria-hidden', 'true'); }
@@ -1115,6 +1298,8 @@
     refreshEquipBadge();
     if (modalOpenId === 'dex') renderDexModal();
     if (modalOpenId === 'daily') renderDailyModal();
+    if (clearCardInfo) paintClearCard();
+    if (albumOpen) paintAlbumView();
     updateHud();
   }
 
@@ -1506,6 +1691,7 @@
     if (els.comboBanner) els.comboBanner.classList.remove('show');
     if (els.stageAura) els.stageAura.classList.remove('show', 'gold', 'ice');
     if (els.stageRibbon) els.stageRibbon.classList.remove('show');
+    hideClearCard(false);
     stage = forcedStage || 1;
     initMission(stage);
     stageClearLock = false; stageClearTimer = 0; clearQueue = []; clearBonusTotal = 0;
@@ -1980,6 +2166,8 @@
 
   function startStageClear(isFinal) {
     stageClearLock = true;
+    var clearedStage = stage;
+    var clearedTheme = currentTheme;      // 방금 클리어한 스테이지에서 플레이한 테마 (일러스트·앨범용)
     var nextStage = isFinal ? STAGE_COUNT : stage + 1;
     // cap: the pop bonus must not chain-clear the next stage (≤ 20% of the next target)
     var nextTarget = STAGE_TARGETS[nextStage - 1];
@@ -2020,6 +2208,9 @@
     buildAmbient();
     showStageBanner(stage, isFinal, themeChanged);
     fxStageBurst(stage);
+    // 🖼️ 클리어 앨범 해금 + 클리어한 테마의 귀여운 동물 일러스트 축하 카드 (🎉 STAGE CLEAR!)
+    var clearNew = addClearAlbum(clearedTheme);
+    showClearCard(clearedTheme, clearedStage, isFinal, clearNew);
     if (els.stageBadge) {
       els.stageBadge.classList.remove('pop');
       void els.stageBadge.offsetWidth;
@@ -2310,6 +2501,7 @@
     if (els.comboBanner) els.comboBanner.classList.remove('show');
     if (els.stageAura) els.stageAura.classList.remove('show', 'gold', 'ice');
     if (els.stageRibbon) els.stageRibbon.classList.remove('show');
+    hideClearCard(false);
     if (els.feverBurst) els.feverBurst.classList.remove('show');
     if (els.feverBadge) els.feverBadge.classList.remove('show');
     feverUntil = 0; feverBadgeShown = false; feverBadgeSec = -1;
@@ -4641,8 +4833,16 @@
   }
 
   function onKeyDown(e) {
+    if (albumOpen) {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { closeAlbumView(); e.preventDefault(); }
+      return;
+    }
     if (modalOpenId) {
       if (e.key === 'Escape') { closeModal(); e.preventDefault(); }
+      return;
+    }
+    if (els.clearCard && (els.clearCard.classList.contains('show') || els.clearCard.classList.contains('out'))) {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { hideClearCard(true); e.preventDefault(); }
       return;
     }
     if (state !== 'playing') return;
@@ -4745,6 +4945,24 @@
     els.goTitleBadge = document.getElementById('goTitleBadge');
     els.goTitleText = document.getElementById('goTitleText');
     els.shareBtn = document.getElementById('shareBtn');
+    // 🎨 클리어 일러스트 카드 · 🖼️ 클리어 앨범
+    els.clearCard = document.getElementById('clearCard');
+    els.clearCardImg = document.getElementById('clearCardImg');
+    els.clearCardKicker = document.getElementById('clearCardKicker');
+    els.clearCardTitle = document.getElementById('clearCardTitle');
+    els.clearCardSub = document.getElementById('clearCardSub');
+    els.clearCardNext = document.getElementById('clearCardNext');
+    els.clearCardBadge = document.getElementById('clearCardBadge');
+    els.clearCardConfetti = document.getElementById('clearCardConfetti');
+    els.albumGrid = document.getElementById('albumGrid');
+    els.albumCount = document.getElementById('albumCount');
+    els.albumViewer = document.getElementById('albumViewer');
+    els.albumViewCard = document.getElementById('albumViewCard');
+    els.albumViewImg = document.getElementById('albumViewImg');
+    els.albumViewKicker = document.getElementById('albumViewKicker');
+    els.albumViewTitle = document.getElementById('albumViewerTitle');
+    els.albumViewSub = document.getElementById('albumViewSub');
+    els.albumViewClose = document.getElementById('albumViewClose');
   }
 
   function buildDex() {
@@ -4860,6 +5078,18 @@
     if (els.shakeBtn) els.shakeBtn.addEventListener('click', onShakeClick);
     if (els.stageAura) els.stageAura.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.stageRibbon) els.stageRibbon.addEventListener('animationend', function () { this.classList.remove('show'); });
+    // 🎨 STAGE CLEAR 일러스트 카드 — 탭하면 다음 스테이지로 슝~ / 🖼️ 클리어 앨범 크게 보기
+    if (els.clearCard) els.clearCard.addEventListener('click', function () { hideClearCard(true); });
+    if (els.clearCardNext) els.clearCardNext.addEventListener('click', function (e) { e.stopPropagation(); hideClearCard(true); });
+    if (els.albumGrid) els.albumGrid.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-album]') : null;
+      if (!b) return;
+      var id = b.getAttribute('data-album');
+      if (b.getAttribute('data-locked')) { showToast(fmtT('albumLockedHint', { n: firstStageForTheme(id) })); return; }
+      openAlbumView(id);
+    });
+    if (els.albumViewClose) els.albumViewClose.addEventListener('click', function (e) { e.stopPropagation(); closeAlbumView(); });
+    if (els.albumViewer) els.albumViewer.addEventListener('click', function (e) { if (e.target === els.albumViewer) closeAlbumView(); });
     if (els.feverBurst) els.feverBurst.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.missionPop) els.missionPop.addEventListener('animationend', function () { this.classList.remove('show'); });
 
@@ -4965,6 +5195,7 @@
     if (unlockedThemes.indexOf('cat') < 0) unlockedThemes.unshift('cat');
     themePref = lsGet(LS_THEME_PREF, 'auto');
     if (themePref !== 'auto' && (!ANIMAL_THEMES[themePref] || unlockedThemes.indexOf(themePref) < 0)) themePref = 'auto';
+    loadClearAlbum();                 // 🖼️ 클리어 앨범 복원 + 이전 클리어 기록 반영
     try { unlockedTitles = JSON.parse(lsGet(LS_TITLES, '[]')) || []; } catch (e3) { unlockedTitles = []; }
     equippedTitle = lsGet(LS_TITLE_EQ, '') || '';
     if (equippedTitle && unlockedTitles.indexOf(equippedTitle) < 0) equippedTitle = '';
@@ -5137,6 +5368,23 @@
           aura: { kind: auraInfo.kind, shown: !!(els.stageAura && els.stageAura.classList.contains('show')), cls: els.stageAura ? els.stageAura.className : '' },
           ribbonShown: !!(els.stageRibbon && els.stageRibbon.classList.contains('show')),
           ribbonText: els.stageRibbonText ? els.stageRibbonText.textContent : '',
+          clearAlbum: clearAlbum.slice(), clearAlbumCount: albumUnlockedCount(), clearAlbumLs: lsGet(LS_CLEAR_ALBUM, '[]'),
+          clearCardShown: !!(els.clearCard && els.clearCard.classList.contains('show')),
+          clearCardOut: !!(els.clearCard && els.clearCard.classList.contains('out')),
+          clearCardTheme: clearCardTheme,
+          clearCardKicker: els.clearCardKicker ? els.clearCardKicker.textContent : '',
+          clearCardTitle: els.clearCardTitle ? els.clearCardTitle.textContent : '',
+          clearCardSub: els.clearCardSub ? els.clearCardSub.textContent : '',
+          clearCardNextText: els.clearCardNext ? els.clearCardNext.textContent : '',
+          clearCardBadgeOn: !!(els.clearCardBadge && els.clearCardBadge.classList.contains('on')),
+          clearCardConfetti: els.clearCardConfetti ? els.clearCardConfetti.children.length : 0,
+          clearCardImg: els.clearCardImg ? (els.clearCardImg.getAttribute('src') || '') : '',
+          clearCardImgLoaded: !!(els.clearCardImg && els.clearCardImg.complete && els.clearCardImg.naturalWidth > 0),
+          albumOpen: albumOpen, albumViewTheme: albumOpen ? albumViewTheme : '',
+          albumViewImg: (albumOpen && els.albumViewImg) ? (els.albumViewImg.getAttribute('src') || '') : '',
+          albumViewImgLoaded: !!(albumOpen && els.albumViewImg && els.albumViewImg.complete && els.albumViewImg.naturalWidth > 0),
+          albumCountText: els.albumCount ? els.albumCount.textContent : '',
+          albumCells: (function () { var o = []; if (!els.albumGrid) return o; var ch = els.albumGrid.children; for (var ci = 0; ci < ch.length; ci++) o.push({ id: ch[ci].getAttribute('data-album'), locked: !!ch[ci].getAttribute('data-locked') }); return o; })(),
           bgImage: bgLayers.length ? String(bgLayers[bgActive].style.backgroundImage || '').slice(0, 300) : '',
           shakeTime: +shakeTime.toFixed(2)
         };
@@ -5234,6 +5482,16 @@
       setDailyDate: function (d) { daily = { date: String(d), progress: {}, done: {} }; try { lsSet(LS_DAILY, JSON.stringify(daily)); } catch (e) {} refreshDopaUI(); if (modalOpenId === 'daily') renderDailyModal(); return daily.date; },
       dailyQuestsFor: function (d) { return dailyQuestsFor(d).map(function (q) { return q.id; }); },
       shakeNow: function () { onShakeClick(); },
+      showClear: function (themeId, stageN, isFinal) {
+        if (!CLEAR_ART[themeId]) return false;
+        var nw = addClearAlbum(themeId);
+        if (modalOpenId === 'dex') renderDexModal();
+        return showClearCard(themeId, clamp(stageN | 0 || firstStageForTheme(themeId), 1, STAGE_COUNT), !!isFinal, nw);
+      },
+      hideClear: function () { hideClearCard(false); return true; },
+      clearAlbum: function () { return clearAlbum.slice(); },
+      openAlbum: function (themeId) { return openAlbumView(themeId || clearAlbum[0] || 'cat'); },
+      closeAlbum: function () { closeAlbumView(); return albumOpen; },
       geo: function () { return geo; }
     };
 
