@@ -27,12 +27,13 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261228a">
+  <link rel="stylesheet" href="styles.css?v=20261228b">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20261228a" defer></script>
-  <script src="js/audio.js?v=20261228a" defer></script>
-  <script src="js/ads.js?v=20261228a" defer></script>
-  <script src="js/game.js?v=20261228a" defer></script>
+  <script src="js/i18n.js?v=20261228b" defer></script>
+  <script src="js/audio.js?v=20261228b" defer></script>
+  <script src="js/themes.js?v=20261228b" defer></script>
+  <script src="js/ads.js?v=20261228b" defer></script>
+  <script src="js/game.js?v=20261228b" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -95,14 +96,39 @@
       </div>
     </div>
 
+    <!-- 🎮 도파민 바: 모드 토글(클래식/⏱ 2분) · 스테이지 미션 · 오늘의 도전 -->
+    <div class="dopa-bar" id="dopaBar">
+      <div class="mode-toggle" id="modeToggle" role="group" aria-label="Game mode">
+        <button type="button" class="mode-btn active" data-mode="classic" id="modeClassicBtn" aria-pressed="true"><span aria-hidden="true">🎮</span><span data-i18n="modeClassic">클래식</span></button>
+        <button type="button" class="mode-btn" data-mode="ta" id="modeTaBtn" aria-pressed="false"><span aria-hidden="true">⏱</span><span data-i18n="modeTA">2분</span></button>
+      </div>
+      <div class="mission-chip" id="missionChip" aria-live="polite">
+        <span class="mission-ico" aria-hidden="true">🎯</span>
+        <span class="mission-text" id="missionText">-</span>
+        <span class="mission-prog" id="missionProg"></span>
+      </div>
+      <button type="button" class="dopa-btn" id="dailyBtn" aria-label="오늘의 도전 &amp; 랭킹" title="오늘의 도전 &amp; 랭킹">
+        <span aria-hidden="true">🏆</span><i class="dopa-dot" id="dailyDot" aria-hidden="true"></i>
+      </button>
+    </div>
+
     <!-- 게임 무대 -->
     <main class="stage" id="stage">
       <canvas id="game" aria-label="Mochi Cat Merge game board"></canvas>
       <div class="hint" id="hint" data-i18n="hint">화면을 눌러 떨어뜨릴 위치를 정하세요</div>
-      <div class="grand-banner" id="grandBanner" aria-live="polite"><span>그랜드 왕모찌 탄생!!</span></div>
+      <div class="grand-banner" id="grandBanner" aria-live="polite"><span data-i18n="grand">그랜드 왕모찌 탄생!!</span></div>
       <div class="fever-badge" id="feverBadge" aria-hidden="true"><span data-i18n="feverBadge">✨ FEVER ×2!</span> <b id="feverTime">15</b>s</div>
       <!-- ✨ 화려한 퍼포먼스: 콤보 배너 (3 COMBO! → 5 COMBO!! → 7 FEVER!!! → 10 LEGEND!!!!) -->
       <div class="combo-banner" id="comboBanner" aria-live="polite" data-tier="0"><span id="comboBannerText"></span></div>
+      <!-- 💥 2분 타임어택: 콤보 5연속 → 피버 폭발 (5초 · 점수 2배 + 황금 모찌 보너스) -->
+      <div class="fever-burst" id="feverBurst" aria-live="polite"><span><b id="feverBurstTitle" data-i18n="taFever">💥 피버 폭발!</b><em id="feverBurstSub" data-i18n="taFeverSub">×2 · 5초</em></span></div>
+      <!-- 🎁 스테이지 미션 완료 보상 팝업 -->
+      <div class="mission-pop" id="missionPop" aria-live="polite">
+        <div class="mission-pop-card">
+          <span class="mp-kicker" id="missionPopKicker" data-i18n="missionDone">🎁 미션 완료!</span>
+          <span class="mp-reward" id="missionPopReward" data-i18n="missionGiveHammer">🔨 황금 뿅망치 지급!</span>
+        </div>
+      </div>
     </main>
 
     <!-- ✨ 화려한 퍼포먼스: 피버(골드) / 쿨 젤리(아이스블루) 화면 테두리 오라 -->
@@ -123,7 +149,7 @@
     <!-- 진화 도감 미니 바 -->
     <section class="dex" aria-label="Evolution dex">
       <div class="dex-head">
-        <span class="dex-title" data-i18n="dex">진화 도감</span>
+        <button type="button" class="dex-title-btn" id="dexOpenBtn" aria-label="도감 · 컬렉션 · 칭호"><span aria-hidden="true">📖</span> <span data-i18n="dex">진화 도감</span></button>
         <button type="button" id="shakeBtn" class="skill-btn" aria-label="흔들기" title="흔들기">
           <span class="skill-paw" id="shakeIco" aria-hidden="true">🐾</span>
           <span class="skill-label" id="shakeLabel">흔들기</span>
@@ -178,8 +204,22 @@
             <b id="goBest">0</b>
           </div>
         </div>
+        <div class="go-stats go-stats-2">
+          <div class="go-stat">
+            <span data-i18n="goCombo">최고 콤보</span>
+            <b id="goCombo">0</b>
+          </div>
+          <div class="go-stat">
+            <span data-i18n="maxCat">최대 진화</span>
+            <b id="goMaxLv">-</b>
+          </div>
+        </div>
         <div class="go-stage" id="goStage">STAGE 1 · 햇살 베이커리</div>
-        <button type="button" id="againBtn" class="btn-start" data-i18n="again">다시 하기</button>
+        <div class="go-title-badge" id="goTitleBadge" style="display:none"><span aria-hidden="true">🏅</span> <span id="goTitleText"></span></div>
+        <div class="modal-actions">
+          <button type="button" id="againBtn" class="btn-start" data-i18n="again">다시 하기</button>
+          <button type="button" id="shareBtn" class="btn-share">📋 기록 카드 공유</button>
+        </div>
       </div>
     </div>
 
@@ -202,6 +242,52 @@
         <p class="ad-note" data-i18n="adNote">웹 체험용 미리보기 · 추후 AdMob 연동</p>
       </div>
     </div>
+
+    <!-- 📖 도감 · 컬렉션 · 칭호 모달 -->
+    <div class="overlay modal-overlay sheet-overlay" id="dexModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="dexModalTitle">
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="dexModalTitle" data-i18n="dexModalTitle">📖 도감 · 컬렉션</h2>
+          <button type="button" class="sheet-close" id="dexCloseBtn" aria-label="닫기">✕</button>
+        </div>
+        <div class="sheet-body">
+          <div class="equip-badge" id="equipBadge"></div>
+          <h3 class="sheet-sub" data-i18n="themeSection">🎨 테마 컬렉션</h3>
+          <div class="theme-list" id="themeList"></div>
+          <h3 class="sheet-sub" data-i18n="titleSection">🏅 칭호</h3>
+          <div class="title-list" id="titleList"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🏆 오늘의 도전 & 명예의 전당 모달 -->
+    <div class="overlay modal-overlay sheet-overlay" id="dailyModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="dailyTitle">
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="dailyTitle" data-i18n="dailyTitle">🏆 오늘의 도전 &amp; 명예의 전당</h2>
+          <button type="button" class="sheet-close" id="dailyCloseBtn" aria-label="닫기">✕</button>
+        </div>
+        <div class="sheet-body">
+          <div class="daily-meta"><b id="dailyDate">2026-12-28</b><span data-i18n="dailySubtitle">매일 바뀌는 도전 3가지</span></div>
+          <div class="quest-list" id="questList"></div>
+          <div class="daily-all" id="dailyAll" hidden data-i18n="dailyAllDone">🎉 오늘의 도전 올클리어!</div>
+          <div class="top5-note" data-i18n="dailyTopNote">이 기기에 저장된 내 최고 기록 Top 5</div>
+          <div class="top5-grid">
+            <section>
+              <h3 class="sheet-sub" data-i18n="dailyTopClassic">🎮 클래식 Top 5</h3>
+              <ol class="top5-list" id="top5Classic"></ol>
+            </section>
+            <section>
+              <h3 class="sheet-sub" data-i18n="dailyTopTA">⏱ 타임어택 Top 5</h3>
+              <ol class="top5-list" id="top5Ta"></ol>
+            </section>
+          </div>
+          <button type="button" class="btn-share sheet-share" id="dailyShareBtn" data-i18n="dailyShareBtn">📋 기록 카드 복사</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dopa-toast" id="dopaToast" aria-live="polite"></div>
 
     <noscript><div class="noscript">JavaScript를 켜야 「모찌 캣 머지」를 즐길 수 있어요.</div></noscript>
   </div>

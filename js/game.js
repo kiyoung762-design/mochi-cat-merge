@@ -26,6 +26,17 @@
   var LS_BGM = 'mochi.bgm';
   var LS_LANG = 'mochi.lang';
   var LS_MAXSTAGE = 'mochi.maxStage';
+  // 2단계 도파민 저장 키
+  var LS_MODE = 'mochi.mode';
+  var LS_BEST_TA = 'mochi.bestTa';
+  var LS_COLL = 'mochi.collection';
+  var LS_UNLOCKED_THEMES = 'mochi.themesUnlocked';
+  var LS_THEME_PREF = 'mochi.themePref';
+  var LS_TITLES = 'mochi.titles';
+  var LS_TITLE_EQ = 'mochi.titleEquip';
+  var LS_TOP5 = 'mochi.top5';
+  var LS_DAILY = 'mochi.daily';
+  var LS_TOTALS = 'mochi.totals';
   var STAGE_COUNT = 20;                    // STAGE 1 ~ STAGE 20
   var STAGE_BASE_TARGET = 10000;
   var STAGE_TARGET_STEP = 5000;            // STAGE n 목표 = 10,000 + (n-1)×5,000
@@ -172,21 +183,80 @@
   var HAMMER_KILL_BASE = 60;        // 일반 모찌(Lv1~9) 1마리당 보너스 = 60 × Lv (+60, +120 …)
   var HAMMER_KING_BONUS = [300, 500]; // Lv10 / Lv11 대왕 모찌 — 안전 보호 + 큰 보너스
 
-  /* ---------------- ANIMAL THEMES — 2 STAGE마다 다른 동물 세트 ---------------- */
-  // 새 동물 세트 추가법:
-  //   1) assets/animals/<id>/<id>-01.png ~ <id>-11.png (투명 PNG 440px) 넣기
-  //   2) ANIMAL_THEMES 에 항목 추가 + THEME_CYCLE 에 <id> 추가
-  //   3) i18n.js 에 animal<Id> / themeNotice_<id> / <id>Cats(11종 이름) 추가
-  //   → 스프라이트 로드 실패 시 고양이 세트로 안전 폴백
-  var STAGES_PER_THEME = 2;
-  var THEME_CYCLE = ['cat', 'dog'];   // 1~2 cat · 3~4 dog · 5~6 cat · 7~8 dog …
+  /* ---------------- 🎨 7 THEMES — 스테이지마다 자동 로테이션 ---------------- */
+  // STAGE 1 고양이 → 2 강아지 → 3 토끼·햄스터 → 4 곰·판다 → 5 여우·펭귄 → 6 아기 공룡·용 → 7 스위츠 디저트 → 8~20 순환!
+  // cat/dog = 기존 PNG 스프라이트 · bunny/bear/fox/dino/sweet = js/themes.js 프로시저럴 Canvas 일러스트(11단계)
+  var STAGES_PER_THEME = 1;
+  var THEME_CYCLE = ['cat', 'dog', 'bunny', 'bear', 'fox', 'dino', 'sweet'];
   var ANIMAL_THEMES = {
     cat: { id: 'cat', emoji: '🐱', nameKey: 'animalCat', catsKey: 'cats',
            src: function (l) { return 'assets/cat-' + pad2(l) + '.png'; } },
     dog: { id: 'dog', emoji: '🐶', nameKey: 'animalDog', catsKey: 'dogCats',
-           src: function (l) { return 'assets/animals/dog/dog-' + pad2(l) + '.png'; } }
-    // rabbit: { id: 'rabbit', emoji: '🐰', nameKey: 'animalRabbit', catsKey: 'rabbitCats', src: function (l) { return 'assets/animals/rabbit/rabbit-' + pad2(l) + '.png'; } }
+           src: function (l) { return 'assets/animals/dog/dog-' + pad2(l) + '.png'; } },
+    bunny: { id: 'bunny', emoji: '🐰', nameKey: 'animalBunny', catsKey: 'bunnyCats', procedural: true },
+    bear: { id: 'bear', emoji: '🐻', nameKey: 'animalBear', catsKey: 'bearCats', procedural: true },
+    fox: { id: 'fox', emoji: '🦊', nameKey: 'animalFox', catsKey: 'foxCats', procedural: true },
+    dino: { id: 'dino', emoji: '🦕', nameKey: 'animalDino', catsKey: 'dinoCats', procedural: true },
+    sweet: { id: 'sweet', emoji: '🍰', nameKey: 'animalSweet', catsKey: 'sweetCats', procedural: true }
   };
+
+  /* ---------------- ① ⏱️ 2분 타임어택 & 피버 폭발 ---------------- */
+  var TA_DURATION = 120;            // 120초 카운트다운
+  var TA_FEVER_COMBO = 5;           // 콤보 5연속 달성 시
+  var TA_FEVER_TIME = 5;            // 「피버 폭발」 5초 (점수 2배)
+  var TA_FEVER_BONUS = 300;         // 🍡 황금 모찌 보너스
+
+  /* ---------------- ② 🎁 스테이지 미션 & 보상 (스테이지별 결정론 20종) ---------------- */
+  var STAGE_MISSIONS = [
+    { type: 'level', level: 4, count: 2, reward: 'hammer' },
+    { type: 'combo', combo: 3, times: 2, reward: 'rainbow' },
+    { type: 'score', pts: 1500, reward: 'hammer' },
+    { type: 'level', level: 5, count: 2, reward: 'rainbow' },
+    { type: 'combo', combo: 4, times: 2, reward: 'hammer' },
+    { type: 'score', pts: 2500, reward: 'rainbow' },
+    { type: 'level', level: 6, count: 2, reward: 'hammer' },
+    { type: 'combo', combo: 5, times: 1, reward: 'rainbow' },
+    { type: 'score', pts: 3500, reward: 'hammer' },
+    { type: 'level', level: 7, count: 1, reward: 'rainbow' },
+    { type: 'combo', combo: 5, times: 2, reward: 'hammer' },
+    { type: 'score', pts: 4500, reward: 'rainbow' },
+    { type: 'level', level: 8, count: 1, reward: 'hammer' },
+    { type: 'combo', combo: 6, times: 1, reward: 'rainbow' },
+    { type: 'score', pts: 5500, reward: 'hammer' },
+    { type: 'level', level: 9, count: 1, reward: 'rainbow' },
+    { type: 'combo', combo: 6, times: 2, reward: 'hammer' },
+    { type: 'score', pts: 6500, reward: 'rainbow' },
+    { type: 'level', level: 10, count: 1, reward: 'hammer' },
+    { type: 'combo', combo: 7, times: 1, reward: 'rainbow' }
+  ];
+
+  /* ---------------- ③ 🐱 컬렉션 성장 & 칭호 (10종) ---------------- */
+  var TITLES = [
+    { id: 'starter', ico: '🍞', key: 'titleStarter', descKey: 'titleStarterDesc', cond: function () { return (totals.merges || 0) >= 1; } },
+    { id: 'novice', ico: '🌱', key: 'titleNovice', descKey: 'titleNoviceDesc', cond: function () { return (totals.merges || 0) >= 30; } },
+    { id: 'artisan', ico: '👩‍🍳', key: 'titleArtisan', descKey: 'titleArtisanDesc', cond: function () { return (totals.maxLevel || 0) >= 7; } },
+    { id: 'combo', ico: '🪄', key: 'titleCombo', descKey: 'titleComboDesc', cond: function () { return (totals.maxCombo || 0) >= 5; } },
+    { id: 'comboGrand', ico: '⚡', key: 'titleComboGrand', descKey: 'titleComboGrandDesc', cond: function () { return (totals.maxCombo || 0) >= 8; } },
+    { id: 'collector', ico: '📚', key: 'titleCollector', descKey: 'titleCollectorDesc', cond: function () { return collectionMaxTheme() >= 11; } },
+    { id: 'themeTraveler', ico: '🗺️', key: 'titleThemeTraveler', descKey: 'titleThemeTravelerDesc', cond: function () { return unlockedThemes.length >= 4; } },
+    { id: 'stage5', ico: '🌟', key: 'titleStage5', descKey: 'titleStage5Desc', cond: function () { return maxStageEver >= 5; } },
+    { id: 'stage10', ico: '🏰', key: 'titleStage10', descKey: 'titleStage10Desc', cond: function () { return maxStageEver >= 10; } },
+    { id: 'grand', ico: '👑', key: 'titleGrand', descKey: 'titleGrandDesc', cond: function () { return (totals.grand || 0) >= 1 || maxStageEver >= 20; } }
+  ];
+
+  /* ---------------- ④ 🏆 오늘의 도전 (날짜 기반 결정론 3개) ---------------- */
+  var QUEST_POOL = [
+    { id: 'combo5', ico: '💥', target: 1, key: 'questCombo5' },
+    { id: 'taScore', ico: '⏱', target: 3000, key: 'questTa3000' },
+    { id: 'themeDogRabbit', ico: '🐶', target: 1, key: 'questThemeDogRabbit' },
+    { id: 'merges', ico: '🍡', target: 20, key: 'questMerges20' },
+    { id: 'specials', ico: '🌈', target: 3, key: 'questSpecial3' },
+    { id: 'classicScore', ico: '🎮', target: 5000, key: 'questClassic5000' },
+    { id: 'lv7', ico: '👑', target: 7, key: 'questLv7' },
+    { id: 'plays', ico: '🎯', target: 2, key: 'questPlay2' },
+    { id: 'fever', ico: '✨', target: 1, key: 'questFever1' }
+  ];
+  var DAILY_OFFSETS = [5, 3, 7];
 
   var FONT = '"Jua", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans KR", "Malgun Gothic", sans-serif';
   var TAU = Math.PI * 2;
@@ -290,12 +360,37 @@
   var pendingDrops = [];
   var last = 0;
 
+  /* ---------------- 2단계 도파민 state ---------------- */
+  var mode = 'classic';              // classic | ta
+  var taLeft = TA_DURATION, taEnding = false;
+  var bestTa = 0;
+  var mission = null, missionStartScore = 0, lastMissionResult = null;
+  var feverExplosionsTotal = 0, runFeverExplosions = 0;
+  var collection = {};               // themeId → [levels]
+  var unlockedThemes = ['cat', 'dog'];
+  var themePref = 'auto';
+  var unlockedTitles = [];
+  var equippedTitle = '';
+  var top5 = { classic: [], ta: [] };
+  var daily = null;
+  var totals = { merges: 0, plays: 0, maxCombo: 0, maxLevel: 0, specials: 0, grand: 0 };
+  var runMaxCombo = 0;
+  var lastResult = null;
+  var resultTitleKey = 'gameover';
+  var modalOpenId = null;            // 'dex' | 'daily' | null
+  var toastTimerId = 0, shareFlashTimer = 0;
+
   /* ============================================================
      I18N
      ============================================================ */
   function tr(key) {
     var d = I18N[lang] || I18N.ko || {};
     return d[key] != null ? d[key] : (I18N.ko && I18N.ko[key] != null ? I18N.ko[key] : key);
+  }
+  function fmtT(key, vars) {
+    var s = tr(key);
+    if (vars) for (var k in vars) if (Object.prototype.hasOwnProperty.call(vars, k)) s = s.split('{' + k + '}').join(String(vars[k]));
+    return s;
   }
   function catName(level) {
     var d = I18N[lang] || I18N.ko || {};
@@ -351,22 +446,38 @@
   }
 
   /* ---------------- animal themes & sprites ---------------- */
-  function animalThemeForStage(s) {
+  // 자동 순환: STAGE n → n번째 테마 (7개 순환)
+  function autoThemeForStage(s) {
     var idx = Math.floor((clamp(s, 1, STAGE_COUNT) - 1) / STAGES_PER_THEME) % THEME_CYCLE.length;
     return THEME_CYCLE[idx] || 'cat';
   }
+  // 테마 고정 선택(themePref)을 우선 적용, 기본은 자동 순환
+  function animalThemeForStage(s) {
+    if (themePref && themePref !== 'auto' && ANIMAL_THEMES[themePref]) return themePref;
+    return autoThemeForStage(s);
+  }
+  function firstStageForTheme(id) { var i = THEME_CYCLE.indexOf(id); return i >= 0 ? i + 1 : 1; }
   function themeObj(id) { return ANIMAL_THEMES[id] || ANIMAL_THEMES.cat; }
+  function themeSrcFor(themeId, level) {
+    var t = themeObj(themeId);
+    if (t.procedural) return (window.MochiThemes && window.MochiThemes.dataUrl) ? window.MochiThemes.dataUrl(themeId, level) : '';
+    return t.src(level);
+  }
   function themeSprite(themeId, level) {
     var set = SPRITE_SETS[themeId];
     var im = set && set[level - 1];
     if (im && im.naturalWidth) return im;
+    if (themeObj(themeId).procedural && window.MochiThemes && window.MochiThemes.render) {
+      return window.MochiThemes.render(themeId, level);
+    }
     var cat = SPRITE_SETS.cat && SPRITE_SETS.cat[level - 1];
     return cat || null;
   }
   function currentSprite(level) { return themeSprite(currentTheme, level); }
   function spriteSrcFor(themeId, level) {
     var im = themeSprite(themeId, level);
-    return im && im.src ? im.src : themeObj(themeId).src(level);
+    if (im && im.src) return im.src;
+    return themeSrcFor(themeId, level);
   }
   function spriteSrc(level) { return spriteSrcFor(currentTheme, level); }
   function pickSprite(pick) {
@@ -418,6 +529,560 @@
     return c;
   }
 
+  /* ============================================================
+     2단계 도파민 — 모드 · 미션 · 피버 폭발 · 컬렉션/칭호 · 오늘의 도전
+     ============================================================ */
+  function showToast(msg) {
+    if (!els.dopaToast) return;
+    els.dopaToast.textContent = msg;
+    els.dopaToast.classList.remove('show');
+    void els.dopaToast.offsetWidth;
+    els.dopaToast.classList.add('show');
+    if (toastTimerId) clearTimeout(toastTimerId);
+    toastTimerId = setTimeout(function () { if (els.dopaToast) els.dopaToast.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------------- ① 모드: 클래식 ↔ ⏱ 2분 타임어택 ---------------- */
+  function bestForMode() { return mode === 'ta' ? bestTa : best; }
+  function fmtTaTime(sec) {
+    sec = Math.max(0, Math.ceil(sec));
+    return Math.floor(sec / 60) + ':' + pad2(sec % 60);
+  }
+  function setMode(newMode, opts) {
+    opts = opts || {};
+    newMode = newMode === 'ta' ? 'ta' : 'classic';
+    if (newMode === mode && !opts.force) return mode;
+    mode = newMode;
+    lsSet(LS_MODE, mode);
+    refreshDopaUI();
+    if (state === 'playing' && !opts.silent) {
+      startGame();
+      showToast(mode === 'ta' ? tr('modeToastTA') : tr('modeToastClassic'));
+      return mode;
+    }
+    updateHud();
+    return mode;
+  }
+  function updateTaHud() {
+    if (mode !== 'ta') return;
+    if (els.stageCount) els.stageCount.textContent = fmtTaTime(taLeft);
+    if (els.stageFill) els.stageFill.style.width = (clamp(taLeft / TA_DURATION, 0, 1) * 100).toFixed(1) + '%';
+    var low = taLeft <= 10 && state === 'playing';
+    if (els.app) els.app.classList.toggle('ta-low', low);
+  }
+  function refreshDopaUI() {
+    var isTa = mode === 'ta';
+    if (els.app) els.app.setAttribute('data-mode', mode);
+    if (els.modeClassicBtn) { els.modeClassicBtn.classList.toggle('active', !isTa); els.modeClassicBtn.setAttribute('aria-pressed', !isTa ? 'true' : 'false'); }
+    if (els.modeTaBtn) { els.modeTaBtn.classList.toggle('active', isTa); els.modeTaBtn.setAttribute('aria-pressed', isTa ? 'true' : 'false'); }
+    if (els.dailyBtn) { var dl = tr('dailyTitle'); els.dailyBtn.setAttribute('title', dl); els.dailyBtn.setAttribute('aria-label', dl); }
+    if (els.dailyDot) els.dailyDot.classList.toggle('on', dailyQuestLeft() > 0);
+  }
+
+  /* ---------------- ① 💥 피버 폭발 (타임어택 · 콤보 5연속 → 5초 ×2 + 황금 모찌 보너스) ---------------- */
+  function fxGoldenShower() {
+    if (!geo) return;
+    var cols = ['#ffe27a', '#fff3b0', '#ffd04a', '#ffb93a', '#ffffff', '#ffcf5a'];
+    for (var i = 0; i < 46; i++) {
+      var x = rand(geo.x0 + 10, geo.x1 - 10), y = rand(geo.y0, geo.y0 + geo.innerH * 0.3);
+      particles.push({
+        type: Math.random() < 0.5 ? 'star' : 'confetti',
+        x: x, y: y, vx: rand(-60, 60), vy: rand(40, 180),
+        life: -rand(0, 0.18), max: rand(0.9, 1.6),
+        size: rand(5, 10), w: rand(5, 9), h: rand(4, 7), color: pick(cols),
+        rot: rand(0, TAU), vr: rand(-8, 8), grav: 190, seed: rand(0, 10)
+      });
+    }
+  }
+  function showFeverBurstBanner() {
+    if (!els.feverBurst) return;
+    if (els.feverBurstTitle) els.feverBurstTitle.textContent = tr('taFever');
+    if (els.feverBurstSub) els.feverBurstSub.textContent = tr('taFeverSub');
+    els.feverBurst.classList.remove('show');
+    void els.feverBurst.offsetWidth;
+    els.feverBurst.classList.add('show');
+  }
+  function triggerFeverExplosion() {
+    if (state !== 'playing') return;
+    feverUntil = Math.max(feverUntil, time) + TA_FEVER_TIME;
+    feverCount++;
+    feverExplosionsTotal++;
+    runFeverExplosions++;
+    var cfg = specialConfig(activeStage());
+    var bonus = Math.round(TA_FEVER_BONUS * cfg.bonusMult);
+    specialStats.specialBonus += bonus;
+    specialStats.feverTriggers++;
+    dailyEvent('fever', 1);
+    dailyEvent('specials', 1);
+    totals.specials = (totals.specials || 0) + 1;
+    addScore(bonus);
+    onScorePulse();
+    if (geo) {
+      var cx = (geo.x0 + geo.x1) / 2, cy = geo.y0 + geo.innerH * 0.42;
+      fxGoldenShower();
+      fxFeverBurst(cx, cy, 40 * geo.scale);
+      fxConfetti(cx, geo.y0 + 30, 26);
+      for (var i = 0; i < cats.length; i++) if (!cats[i].consumed) cats[i].sq.v += 1.6;
+      addFloater(cx, cy - 22 * geo.base, tr('feverExplodeWord'), 'fever', 32, 1.7);
+      addFloater(cx, cy + 12 * geo.base, fmtT('goldenBonus', { n: fmt(bonus) }), 'gold', 21, 1.5, 0.12);
+      shake(6, 0.45);
+    }
+    pulseAura('gold');
+    showFeverBurstBanner();
+    if (Snd) { if (Snd.fever) Snd.fever(); if (Snd.grand) Snd.grand(); }
+    vibrate([30, 40, 30, 40, 90]);
+  }
+
+  /* ---------------- ② 🎁 스테이지 미션 & 보상 ---------------- */
+  function missionDefForStage(s) { return STAGE_MISSIONS[(clamp(s | 0, 1, STAGE_COUNT) - 1) % STAGE_MISSIONS.length]; }
+  function missionText(def) {
+    if (!def) return '';
+    if (def.type === 'level') return fmtT('missionLevel', { l: def.level, n: def.count });
+    if (def.type === 'combo') return fmtT('missionCombo', { c: def.combo, n: def.times });
+    if (def.type === 'score') return fmtT('missionScore', { p: fmt(def.pts) });
+    return '';
+  }
+  function missionTargetOf(def) { return def.type === 'level' ? def.count : (def.type === 'combo' ? def.times : def.pts); }
+  function initMission(stageNo) {
+    stageNo = stageNo || activeStage();
+    var def = missionDefForStage(stageNo);
+    mission = { stage: stageNo, def: def, progress: 0, target: missionTargetOf(def), done: false };
+    missionStartScore = score;
+    refreshMissionUI();
+  }
+  function missionProgressValue() {
+    if (!mission) return 0;
+    if (mission.def.type === 'score') return clamp(score - missionStartScore, 0, mission.target);
+    return clamp(mission.progress, 0, mission.target);
+  }
+  function refreshMissionUI() {
+    if (!els.missionChip || !els.missionText) return;
+    if (!mission) {
+      els.missionText.textContent = '-'; els.missionProg.textContent = '';
+      els.missionChip.classList.remove('done', 'pop');
+      return;
+    }
+    var def = mission.def;
+    var val = mission.done ? mission.target : missionProgressValue();
+    els.missionChip.classList.toggle('done', !!mission.done);
+    els.missionText.textContent = missionText(def);
+    els.missionProg.textContent = mission.done ? ('+' + (def.reward === 'hammer' ? '🔨' : '🌈')) : (fmt(val) + '/' + fmt(mission.target));
+    var full = '🎯 ' + tr('missionWord') + ' · ' + missionText(def) + ' ' + fmt(val) + '/' + fmt(mission.target) + ' → ' + (def.reward === 'hammer' ? '🔨' : '🌈');
+    els.missionChip.title = full;
+    els.missionChip.setAttribute('aria-label', full);
+  }
+  function bumpMission(v) {
+    if (!mission || mission.done || state !== 'playing') return;
+    if (mission.def.type === 'score') mission.progress = clamp(score - missionStartScore, 0, mission.target);
+    else mission.progress = clamp(mission.progress + v, 0, mission.target);
+    if (mission.progress >= mission.target) completeMission();
+    else refreshMissionUI();
+  }
+  function missionOnLevel(level) {
+    if (!mission || mission.done) return;
+    if (mission.def.type === 'level' && level === mission.def.level) bumpMission(1);
+  }
+  function missionOnCombo(c) {
+    if (!mission || mission.done) return;
+    if (mission.def.type === 'combo' && c === mission.def.combo) bumpMission(1);
+  }
+  function missionOnScore() {
+    if (!mission || mission.done || mission.def.type !== 'score') return;
+    if (stageClearLock || clearQueue.length) return;
+    if (score - missionStartScore >= mission.target) { mission.progress = mission.target; completeMission(); }
+    else refreshMissionUI();
+  }
+  function completeMission() {
+    if (!mission || mission.done) return;
+    mission.done = true;
+    mission.progress = mission.target;
+    refreshMissionUI();
+    if (els.missionChip) { els.missionChip.classList.remove('pop'); void els.missionChip.offsetWidth; els.missionChip.classList.add('pop'); }
+    if (els.missionPop) {
+      if (els.missionPopKicker) els.missionPopKicker.textContent = tr('missionDone');
+      if (els.missionPopReward) els.missionPopReward.textContent = mission.def.reward === 'hammer' ? tr('missionGiveHammer') : tr('missionGiveRainbow');
+      els.missionPop.classList.remove('show'); void els.missionPop.offsetWidth; els.missionPop.classList.add('show');
+    }
+    lastMissionResult = { stage: mission.stage, reward: mission.def.reward, at: +time.toFixed(2) };
+    grantMissionReward(mission.def.reward);
+    if (geo) {
+      var cx = (geo.x0 + geo.x1) / 2, cy = geo.y0 + geo.innerH * 0.3;
+      fxConfetti(cx, cy, 18);
+      fxSparklesAt(cx, cy, 16, 260, 0.02);
+    }
+    if (Snd) { if (Snd.fever) Snd.fever(); if (Snd.ding) Snd.ding(); }
+    vibrate([20, 30, 20, 30, 60]);
+  }
+  function grantMissionReward(reward) {
+    if (!geo) return null;
+    var sp = reward === 'rainbow' ? SPECIAL_RAINBOW : SPECIAL_HAMMER;
+    var vr = visualRadius(SPECIAL_SIZE[sp]);
+    var cx = clamp((geo.x0 + geo.x1) / 2 + rand(-geo.innerW * 0.12, geo.innerW * 0.12), geo.x0 + vr, geo.x1 - vr);
+    var cy = Math.max(geo.y0 + vr + 6, heldY({ level: 0, special: sp }));
+    var c = addCat(0, cx, cy, { special: sp, pop: true });
+    c._dropped = true; c._landed = false; c._trailAt = 0;
+    M.Body.setVelocity(c.body, { x: 0, y: 2.4 });
+    M.Body.setAngularVelocity(c.body, 0);
+    c.sq.s = -0.3; c.sq.v = 3.2;
+    specialStats.spawned++;
+    return c;
+  }
+
+  /* ---------------- ③ 컬렉션 & 칭호 ---------------- */
+  function collectionMaxTheme() {
+    var mx = 0;
+    for (var k in collection) if (collection.hasOwnProperty(k)) mx = Math.max(mx, (collection[k] || []).length);
+    return mx;
+  }
+  function collectionTotal() {
+    var n = 0;
+    for (var k in collection) if (collection.hasOwnProperty(k)) n += (collection[k] || []).length;
+    return n;
+  }
+  function saveCollection() { try { lsSet(LS_COLL, JSON.stringify(collection)); } catch (e) {} }
+  function saveTitles() { try { lsSet(LS_TITLES, JSON.stringify(unlockedTitles)); lsSet(LS_TITLE_EQ, equippedTitle || ''); } catch (e) {} }
+  function saveTotals() { try { lsSet(LS_TOTALS, JSON.stringify(totals)); } catch (e) {} }
+  function collectAdd(themeId, level) {
+    if (!themeId || !level || level < 1 || level > LEVELS) return false;
+    var arr = collection[themeId] || (collection[themeId] = []);
+    if (arr.indexOf(level) >= 0) return false;
+    arr.push(level); arr.sort(function (a, b) { return a - b; });
+    saveCollection();
+    return true;
+  }
+  function titleObjById(id) { for (var i = 0; i < TITLES.length; i++) if (TITLES[i].id === id) return TITLES[i]; return null; }
+  function titleNameById(id) { var t = titleObjById(id); return t ? tr(t.key) : ''; }
+  function checkTitles() {
+    var added = [];
+    for (var i = 0; i < TITLES.length; i++) {
+      var t = TITLES[i];
+      if (unlockedTitles.indexOf(t.id) >= 0) continue;
+      var ok = false;
+      try { ok = !!t.cond(); } catch (e) { ok = false; }
+      if (ok) { unlockedTitles.push(t.id); added.push(t); }
+    }
+    if (added.length) {
+      if (!equippedTitle || unlockedTitles.indexOf(equippedTitle) < 0) equippedTitle = added[added.length - 1].id;
+      saveTitles();
+      if (state === 'playing' || state === 'gameover') {
+        showToast(fmtT('titleToastUnlock', { name: tr(added[added.length - 1].key) }));
+      }
+      refreshEquipBadge();
+    }
+  }
+  function equipTitle(id) {
+    if (unlockedTitles.indexOf(id) < 0) return false;
+    equippedTitle = id;
+    saveTitles();
+    showToast(fmtT('titleToastEquip', { name: titleNameById(id) }));
+    refreshEquipBadge();
+    refreshResultTitleBadge();
+    if (modalOpenId === 'dex') renderDexModal();
+    return true;
+  }
+  function refreshEquipBadge() {
+    if (!els.equipBadge) return;
+    var t = equippedTitle ? titleObjById(equippedTitle) : null;
+    els.equipBadge.innerHTML = '<small>' + tr('equippedBadge') + '</small> ' + (t ? (t.ico + ' <b>' + tr(t.key) + '</b>') : tr('equippedNone'));
+  }
+  function unlockTheme(id, silent) {
+    if (!ANIMAL_THEMES[id]) return false;
+    if (unlockedThemes.indexOf(id) >= 0) return false;
+    unlockedThemes.push(id);
+    try { lsSet(LS_UNLOCKED_THEMES, JSON.stringify(unlockedThemes)); } catch (e) {}
+    if (!silent && (state === 'playing' || state === 'gameover')) showToast(fmtT('themeToastUnlock', { name: tr(themeObj(id).nameKey) }));
+    checkTitles();
+    return true;
+  }
+  function setThemePref(pref) {
+    if (pref !== 'auto' && !ANIMAL_THEMES[pref]) pref = 'auto';
+    if (pref !== 'auto' && unlockedThemes.indexOf(pref) < 0) return false;
+    themePref = pref;
+    lsSet(LS_THEME_PREF, themePref);
+    var th = animalThemeForStage(activeStage());
+    if (state === 'playing') {
+      setAnimalTheme(th, {});
+    } else {
+      setAnimalTheme(th, { silent: true, keepDiscovered: true });
+    }
+    if (themePref === 'auto') showToast(tr('themeToastAuto'));
+    else showToast(fmtT('themeToastSet', { emoji: themeObj(th).emoji, name: tr(themeObj(th).nameKey) }));
+    if (modalOpenId === 'dex') renderDexModal();
+    return true;
+  }
+
+  /* ---------------- ④ 오늘의 도전 & 로컬 Top 5 ---------------- */
+  function todayKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function hashStr(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function dailyQuestsFor(dateKey) {
+    var h = hashStr(String(dateKey || ''));
+    var n = QUEST_POOL.length;
+    var raw = [(h + DAILY_OFFSETS[0]) % n, ((h >>> 8) + DAILY_OFFSETS[1]) % n, ((h >>> 16) + DAILY_OFFSETS[2]) % n];
+    var used = {}, out = [];
+    for (var k = 0; k < 3; k++) {
+      var idx = raw[k], guard = 0;
+      while (used[idx] && guard < n) { idx = (idx + 1) % n; guard++; }
+      used[idx] = true;
+      out.push(QUEST_POOL[idx]);
+    }
+    return out;
+  }
+  function initDaily() {
+    var tk = todayKey();
+    if (daily && daily.date === tk) return;
+    daily = { date: tk, progress: {}, done: {} };
+    try { lsSet(LS_DAILY, JSON.stringify(daily)); } catch (e) {}
+  }
+  function dailyQuestLeft() {
+    initDaily();
+    var qs = dailyQuestsFor(daily.date), left = 0;
+    for (var i = 0; i < qs.length; i++) if (!daily.done[qs[i].id]) left++;
+    return left;
+  }
+  function dailyAllDone() {
+    initDaily();
+    var qs = dailyQuestsFor(daily.date);
+    for (var i = 0; i < qs.length; i++) if (!daily.done[qs[i].id]) return false;
+    return true;
+  }
+  function dailyEvent(id, value, isMax) {
+    initDaily();
+    var qs = dailyQuestsFor(daily.date), q = null;
+    for (var i = 0; i < qs.length; i++) if (qs[i].id === id) { q = qs[i]; break; }
+    if (!q) return;
+    if (daily.done && daily.done[id]) return;
+    var cur = daily.progress[id] || 0;
+    var next = isMax ? Math.max(cur, value) : cur + value;
+    if (next === cur) return;
+    daily.progress[id] = next;
+    if (next >= q.target) {
+      daily.done[id] = true;
+      if (state === 'playing' || state === 'gameover') showToast(fmtT('questDoneToast', { name: tr(q.key) }));
+      if (modalOpenId === 'daily') renderDailyModal();
+    }
+    try { lsSet(LS_DAILY, JSON.stringify(daily)); } catch (e) {}
+    refreshDopaUI();
+  }
+  function top5Save() { try { lsSet(LS_TOP5, JSON.stringify(top5)); } catch (e) {} }
+  function top5Add(modeKey, entry) {
+    var list = top5[modeKey] || (top5[modeKey] = []);
+    list.push(entry);
+    list.sort(function (a, b) { return b.score - a.score; });
+    if (list.length > 5) list.length = 5;
+    top5Save();
+  }
+  function top5Html(list, modeKey) {
+    if (!list || !list.length) return '<li class="top5-empty">' + tr('dailyEmpty') + '</li>';
+    var h = '';
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      h += '<li><span class="rk">' + (i + 1) + '</span><span class="sc">' + fmt(e.score) + '</span><span class="st">' +
+        (modeKey === 'ta' ? ('Lv.' + (e.level || 1)) : ('S' + (e.stage || 1))) + '</span></li>';
+    }
+    return h;
+  }
+  function finishRun() {
+    var modeKey = mode === 'ta' ? 'ta' : 'classic';
+    var prevBest = modeKey === 'ta' ? bestTa : best;
+    var isRecord = score > prevBest && score > 0;
+    if (score > prevBest) {
+      if (modeKey === 'ta') { bestTa = score; lsSet(LS_BEST_TA, bestTa); }
+      else { best = score; lsSet(LS_BEST, best); }
+    }
+    if (score > 0) top5Add(modeKey, { score: Math.round(score), stage: activeStage(), combo: runMaxCombo, level: maxLevel, date: todayKey() });
+    dailyEvent(modeKey === 'ta' ? 'taScore' : 'classicScore', Math.round(score), true);
+    dailyEvent('lv7', maxLevel, true);
+    if (totals.maxLevel < maxLevel) totals.maxLevel = maxLevel;
+    checkTitles();
+    saveTotals();
+    lastResult = {
+      mode: modeKey, score: Math.round(score), stage: activeStage(), combo: runMaxCombo,
+      level: maxLevel, mochi: maxLevel ? catName(maxLevel) : '-', title: equippedTitle || '',
+      date: todayKey(), isRecord: isRecord, at: Date.now()
+    };
+    return isRecord;
+  }
+  function refreshResultTitleBadge() {
+    if (!els.goTitleBadge) return;
+    var t = equippedTitle ? titleObjById(equippedTitle) : null;
+    if (t) {
+      els.goTitleBadge.style.display = '';
+      if (els.goTitleText) els.goTitleText.textContent = t.ico + ' ' + tr(t.key);
+    } else {
+      els.goTitleBadge.style.display = 'none';
+    }
+  }
+  function showResultModal(isRecord) {
+    els.goTitle.textContent = tr(resultTitleKey || 'gameover');
+    els.goScore.textContent = fmt(score);
+    els.goBest.textContent = fmt(bestForMode());
+    if (els.goCombo) els.goCombo.textContent = String(runMaxCombo);
+    if (els.goMaxLv) els.goMaxLv.textContent = maxLevel ? ('Lv.' + maxLevel) : '-';
+    els.newRecord.style.display = isRecord ? '' : 'none';
+    var ml = Math.max(1, maxLevel);
+    els.goMaxImg.src = spriteSrc(ml);
+    els.goMaxImg.alt = catName(ml);
+    els.goMaxName.textContent = catName(ml);
+    if (els.goStage) els.goStage.textContent = mode === 'ta'
+      ? ('⏱ ' + tr('taHudName') + ' · ' + tr('modeTA'))
+      : (tr('stageWord') + ' ' + activeStage() + ' · ' + stageName(activeStage()));
+    refreshResultTitleBadge();
+    if (els.shareBtn) { els.shareBtn.textContent = tr('goShare'); els.shareBtn.classList.remove('copied'); }
+    els.overModal.classList.add('show');
+    els.overModal.setAttribute('aria-hidden', 'false');
+  }
+  function buildShareText(res) {
+    res = res || lastResult;
+    if (!res) {
+      var mk = mode === 'ta' ? 'ta' : 'classic';
+      var sc = Math.round(score || bestForMode());
+      res = { mode: mk, score: sc, stage: activeStage(), combo: runMaxCombo, level: maxLevel, mochi: maxLevel ? catName(maxLevel) : '-', title: equippedTitle || '', date: todayKey() };
+    }
+    return fmtT('shareTpl', {
+      mode: res.mode === 'ta' ? ('⏱ ' + tr('modeTA')) : ('🎮 ' + tr('modeClassic')),
+      score: fmt(res.score),
+      stage: res.mode === 'ta' ? tr('taHudName') : (tr('stageWord') + ' ' + res.stage),
+      combo: res.combo + ' ' + tr('comboWord'),
+      mochi: res.mochi || '-',
+      title: res.title ? titleNameById(res.title) : tr('equippedNone'),
+      date: res.date || todayKey()
+    });
+  }
+  function copyText(text, cb) {
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-999px'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        if (cb) cb(ok);
+      } catch (e2) { if (cb) cb(false); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { if (cb) cb(true); }, fallback);
+    } else fallback();
+  }
+  function copyShareCard() {
+    var text = buildShareText(lastResult);
+    copyText(text, function () { showToast(tr('dailyCopied')); });
+    return text;
+  }
+  function flashShareButton(btn, baseKey, copiedKey) {
+    if (!btn) return;
+    btn.textContent = tr(copiedKey);
+    if (shareFlashTimer) clearTimeout(shareFlashTimer);
+    shareFlashTimer = setTimeout(function () {
+      if (btn === els.shareBtn) btn.textContent = tr('goShare');
+      else btn.textContent = tr(baseKey);
+    }, 1700);
+  }
+
+  /* ---------------- 모달: 도감·칭호 / 오늘의 도전 ---------------- */
+  function themeChipsHtml(themeId) {
+    var arr = collection[themeId] || [];
+    var h = '<span class="theme-chips">';
+    for (var l = 1; l <= LEVELS; l++) {
+      var on = arr.indexOf(l) >= 0;
+      h += '<span class="theme-chip' + (on ? ' on' : '') + '"><img src="' + themeSrcFor(themeId, l) + '" alt="" draggable="false"></span>';
+    }
+    return h + '</span>';
+  }
+  function renderDexModal() {
+    if (!els.dexModal || !els.themeList) return;
+    refreshEquipBadge();
+    var html = '';
+    var autoSel = themePref === 'auto';
+    html += '<div class="theme-row' + (autoSel ? ' selected' : '') + '">' +
+      '<span class="theme-emoji" aria-hidden="true">🔄</span>' +
+      '<div class="theme-info"><span class="theme-name">' + tr('autoCycle') + '</span>' +
+      '<span class="theme-sub">' + tr('autoCycleSub') + '</span></div>' +
+      '<button type="button" class="theme-btn auto' + (autoSel ? ' on' : '') + '" data-theme="auto"' + (autoSel ? ' disabled' : '') + '>' + (autoSel ? tr('themeSelected') : tr('themePlay')) + '</button></div>';
+    for (var i = 0; i < THEME_CYCLE.length; i++) {
+      var id = THEME_CYCLE[i];
+      var t = themeObj(id);
+      var unlocked = unlockedThemes.indexOf(id) >= 0;
+      var sel = themePref === id;
+      var cnt = (collection[id] || []).length;
+      html += '<div class="theme-row' + (sel ? ' selected' : '') + (unlocked ? '' : ' locked') + '">' +
+        '<span class="theme-emoji" aria-hidden="true">' + t.emoji + '</span>' +
+        '<div class="theme-info"><span class="theme-name"><span>' + tr(t.nameKey) + '</span><b>' + cnt + '/' + LEVELS + '</b></span>' +
+        themeChipsHtml(id) + '</div>' +
+        (unlocked
+          ? '<button type="button" class="theme-btn' + (sel ? ' on' : '') + '" data-theme="' + id + '"' + (sel ? ' disabled' : '') + '>' + (sel ? tr('themeSelected') : tr('themePlay')) + '</button>'
+          : '<button type="button" class="theme-btn locked" disabled>' + fmtT('themeLocked', { n: firstStageForTheme(id) }) + '</button>') +
+        '</div>';
+    }
+    els.themeList.innerHTML = html;
+    var th = '';
+    for (var k = 0; k < TITLES.length; k++) {
+      var ti = TITLES[k];
+      var un = unlockedTitles.indexOf(ti.id) >= 0;
+      var eq = equippedTitle === ti.id;
+      th += '<div class="title-row' + (un ? '' : ' locked') + (eq ? ' equipped' : '') + '">' +
+        '<span class="title-ico" aria-hidden="true">' + (un ? ti.ico : '🔒') + '</span>' +
+        '<div class="title-info"><span class="title-name">' + tr(ti.key) + '</span><span class="title-desc">' + tr(ti.descKey) + '</span></div>' +
+        (un
+          ? '<button type="button" class="title-btn' + (eq ? ' on' : '') + '" data-title="' + ti.id + '"' + (eq ? ' disabled' : '') + '>' + (eq ? tr('equipped') : tr('equip')) + '</button>'
+          : '<button type="button" class="title-btn lock" disabled>' + tr('titleLocked') + '</button>') +
+        '</div>';
+    }
+    if (els.titleList) els.titleList.innerHTML = th;
+  }
+  function renderDailyModal() {
+    if (!els.dailyModal || !els.questList) return;
+    initDaily();
+    var qs = dailyQuestsFor(daily.date);
+    if (els.dailyDate) els.dailyDate.textContent = daily.date;
+    var html = '';
+    for (var i = 0; i < qs.length; i++) {
+      var q = qs[i];
+      var prog = Math.min(q.target, daily.progress[q.id] || 0);
+      var done = !!(daily.done && daily.done[q.id]);
+      var pct = Math.round(prog / q.target * 100);
+      html += '<div class="quest-row' + (done ? ' done' : '') + '" data-quest="' + q.id + '">' +
+        '<span class="quest-ico" aria-hidden="true">' + q.ico + '</span>' +
+        '<div class="quest-info"><span class="quest-text">' + tr(q.key) + '</span>' +
+        '<span class="quest-bar"><i style="width:' + pct + '%"></i></span></div>' +
+        '<span class="quest-prog">' + fmt(prog) + '/' + fmt(q.target) + '</span>' +
+        '<span class="quest-stamp">' + tr('dailyDone') + '</span></div>';
+    }
+    els.questList.innerHTML = html;
+    if (els.dailyAll) els.dailyAll.hidden = !dailyAllDone();
+    if (els.top5Classic) els.top5Classic.innerHTML = top5Html(top5.classic, 'classic');
+    if (els.top5Ta) els.top5Ta.innerHTML = top5Html(top5.ta, 'ta');
+    if (els.dailyShareBtn) els.dailyShareBtn.textContent = tr('dailyShareBtn');
+  }
+  function openModal(id) {
+    var el = id === 'dex' ? els.dexModal : (id === 'daily' ? els.dailyModal : null);
+    if (!el) return;
+    modalOpenId = id;
+    if (id === 'dex') renderDexModal(); else renderDailyModal();
+    el.classList.add('show');
+    el.setAttribute('aria-hidden', 'false');
+    refreshShakeUI();
+  }
+  function closeModal() {
+    if (!modalOpenId) return;
+    if (els.dexModal) { els.dexModal.classList.remove('show'); els.dexModal.setAttribute('aria-hidden', 'true'); }
+    if (els.dailyModal) { els.dailyModal.classList.remove('show'); els.dailyModal.setAttribute('aria-hidden', 'true'); }
+    modalOpenId = null;
+    refreshShakeUI();
+  }
+  function uiPaused() { return modalOpenId != null; }
+  function noteSpecial() {
+    totals.specials = (totals.specials || 0) + 1;
+    dailyEvent('specials', 1);
+  }
+
   function applyLang(l) {
     if (!I18N[l]) l = 'ko';
     lang = l;
@@ -442,7 +1107,14 @@
     refreshMuteBtn();
     refreshBgmBtn();
     if (els.goMaxName && maxLevel > 0) els.goMaxName.textContent = catName(maxLevel);
-    if (els.goStage) els.goStage.textContent = tr('stageWord') + ' ' + activeStage() + ' · ' + stageName(activeStage());
+    if (els.goStage) els.goStage.textContent = mode === 'ta' ? ('⏱ ' + tr('taHudName') + ' · ' + tr('modeTA')) : (tr('stageWord') + ' ' + activeStage() + ' · ' + stageName(activeStage()));
+    if (els.goTitle) els.goTitle.textContent = tr(resultTitleKey || 'gameover');
+    if (els.shareBtn) els.shareBtn.textContent = tr('goShare');
+    refreshDopaUI();
+    refreshMissionUI();
+    refreshEquipBadge();
+    if (modalOpenId === 'dex') renderDexModal();
+    if (modalOpenId === 'daily') renderDailyModal();
     updateHud();
   }
 
@@ -488,12 +1160,13 @@
     refreshDexTitles();
   }
 
-  // 동물 테마 전환 (2스테이지마다): 도감·다음 미리보기·현재 모찌를 새 세트로 바꾼다
+  // 동물 테마 전환: 도감·다음 미리보기·현재 모찌를 새 세트로 바꾼다 (스테이지마다 7테마 자동 순환)
   function setAnimalTheme(themeId, opts) {
     opts = opts || {};
     if (!ANIMAL_THEMES[themeId]) themeId = 'cat';
     var changed = themeId !== currentTheme;
     currentTheme = themeId;
+    unlockTheme(themeId, true);
     if (changed && !opts.keepDiscovered) {
       discovered.clear();
       resetDex();
@@ -507,6 +1180,7 @@
       if (geo) aimX = clampAim(aimX, currentPick);
     }
     updateHud();
+    if (modalOpenId === 'dex') renderDexModal();
   }
 
   /* ============================================================
@@ -780,12 +1454,20 @@
 
   function discover(level) {
     if (!level || level < 1 || level > LEVELS) return;
-    if (discovered.has(level)) return;
-    discovered.add(level);
+    var fresh = !discovered.has(level);
+    if (fresh) {
+      discovered.add(level);
+      var chip = els.dexStrip && els.dexStrip.children[level - 1];
+      if (chip) chip.classList.add('on');
+      if (level >= 2 && Snd) Snd.unlockCat();
+    }
     if (level > maxLevel) maxLevel = level;
-    var chip = els.dexStrip.children[level - 1];
-    if (chip) chip.classList.add('on');
-    if (level >= 2 && Snd) Snd.unlockCat();
+    // ③ 영구 컬렉션(테마별 도감) — 한 번 모은 모찌는 테마가 바뀌어도 남는다
+    collectAdd(currentTheme, level);
+    if (level > (totals.maxLevel || 0)) totals.maxLevel = level;
+    if (level >= LEVELS) totals.grand = (totals.grand || 0) + 1;
+    if (level >= 7) dailyEvent('lv7', level, true);
+    checkTitles();
     updateHud();
   }
 
@@ -812,6 +1494,11 @@
       magnetPulls: 0, magnetPairs: 0, feverTriggers: 0, feverMerges: 0, hammerBonks: 0, hammerBigs: 0, hammerJumpTotal: 0, hammerKills: 0, hammerProtected: 0, chillTriggers: 0
     };
     feverUntil = 0; feverCount = 0; chillUntil = 0; chillCount = 0; feverDustAcc = 0;
+    taLeft = TA_DURATION; taEnding = false; runFeverExplosions = 0; runMaxCombo = 0;
+    resultTitleKey = 'gameover';
+    if (els.feverBurst) els.feverBurst.classList.remove('show');
+    if (els.missionPop) els.missionPop.classList.remove('show');
+    if (els.app) els.app.classList.remove('ta-low');
     hammerFx = []; hammerPending = []; lastHammer = null;
     shakeDangerFreeUntil = 0;
     magnetLocks = [];
@@ -820,6 +1507,7 @@
     if (els.stageAura) els.stageAura.classList.remove('show', 'gold', 'ice');
     if (els.stageRibbon) els.stageRibbon.classList.remove('show');
     stage = forcedStage || 1;
+    initMission(stage);
     stageClearLock = false; stageClearTimer = 0; clearQueue = []; clearBonusTotal = 0;
     grandMaster = (stage >= STAGE_COUNT) && false;
     shakesLeft = SHAKE_FREE_PER_RUN; shakesTotal = 0; shakeCooldown = 0; shakeAnimT = 0; shakePulses = 0; shakeSide = 1;
@@ -844,6 +1532,13 @@
     aimX = clampAim((geo.x0 + geo.x1) / 2, currentPick);
     state = 'playing';
     refreshShakeUI();
+    // ④ 오늘의 도전 — 플레이 수 · 테마 도전
+    totals.plays = (totals.plays || 0) + 1;
+    saveTotals();
+    dailyEvent('plays', 1);
+    if (currentTheme === 'dog' || currentTheme === 'bunny') dailyEvent('themeDogRabbit', 1);
+    refreshDopaUI();
+    refreshMissionUI();
     els.app.classList.remove('title-mode');
     els.titleOverlay.classList.add('hide');
     els.titleOverlay.setAttribute('aria-hidden', 'true');
@@ -898,6 +1593,10 @@
 
   function addScore(pts) {
     score += pts;
+    if (state === 'playing' && !stageClearLock) {
+      dailyEvent(mode === 'ta' ? 'taScore' : 'classicScore', Math.round(score), true);
+      missionOnScore();
+    }
     syncStage();
     updateHud();
   }
@@ -905,7 +1604,7 @@
   function updateHud(bump) {
     if (!els.score) return;
     els.score.textContent = fmt(score);
-    els.best.textContent = fmt(Math.max(best, score));
+    els.best.textContent = fmt(Math.max(bestForMode(), score));
     if (els.coverBest) els.coverBest.textContent = fmt(Math.max(best, score));
     els.nextImg.src = pickSrc(nextPick);
     els.nextImg.alt = pickName(nextPick);
@@ -932,6 +1631,24 @@
      ============================================================ */
   function refreshStageUI() {
     if (!els.stageRow) return;
+    // ⏱ 2분 타임어택: 상단 스테이지 바가 120초 카운트다운·게이지로 바뀐다
+    if (mode === 'ta') {
+      var sec = Math.max(0, taLeft);
+      els.stageRow.setAttribute('data-stage', 'ta');
+      els.stageRow.style.setProperty('--stage-a', '#ff9d8a');
+      els.stageRow.style.setProperty('--stage-b', '#ef5f5f');
+      if (els.scoreCard) els.scoreCard.setAttribute('data-stage', 'ta');
+      if (els.app) els.app.setAttribute('data-stage', 'ta');
+      if (els.stageBadge) {
+        els.stageBadge.textContent = '⏱ ' + tr('modeTA');
+        els.stageBadge.setAttribute('data-stage', 'ta');
+        els.stageBadge.setAttribute('aria-label', tr('taHudName'));
+      }
+      if (els.stageName) els.stageName.textContent = tr('taHudName');
+      if (els.stageFill) els.stageFill.style.width = (clamp(sec / TA_DURATION, 0, 1) * 100).toFixed(1) + '%';
+      if (els.stageCount) els.stageCount.textContent = fmtTaTime(sec);
+      return;
+    }
     var s = activeStage();
     var def = stageDef(s);
     var target = stageTargetOf(s);
@@ -1292,11 +2009,13 @@
     stage = nextStage;
     if (isFinal) grandMaster = true;
     if (stage > maxStageEver) { maxStageEver = stage; lsSet(LS_MAXSTAGE, maxStageEver); }
+    checkTitles();                        // 🏅 STAGE 도달 칭호
     shakesLeft += SHAKE_STAGE_BONUS;      // STAGE UP → 🐾 흔들기 +1 무료 충전
-    // 2스테이지마다 동물 테마 전환 (STAGE 2→3: 🐶 강아지 11종!)
+    // 🎨 스테이지마다 테마 자동 전환 (STAGE 2 🐶 → 3 🐰 → 4 🐻 → 5 🦊 → 6 🦕 → 7 🍰 → 8~ 순환)
     var newTheme = animalThemeForStage(stage);
     var themeChanged = newTheme !== currentTheme;
     if (themeChanged) setAnimalTheme(newTheme, {});
+    initMission(stage);            // 🎁 새 스테이지 미션 시작
     setStageBg(stage, false);
     buildAmbient();
     showStageBanner(stage, isFinal, themeChanged);
@@ -1579,7 +2298,8 @@
     }
   }
 
-  function triggerGameOver() {
+  // 공용 런 종료 — 게임 오버(위험) / ⏱ 타임 업 둘 다 여기로
+  function endRun(titleKey) {
     if (state !== 'playing') return;
     state = 'gameover';
     dangerTimer = 0; dangerActive = false;
@@ -1590,27 +2310,27 @@
     if (els.comboBanner) els.comboBanner.classList.remove('show');
     if (els.stageAura) els.stageAura.classList.remove('show', 'gold', 'ice');
     if (els.stageRibbon) els.stageRibbon.classList.remove('show');
+    if (els.feverBurst) els.feverBurst.classList.remove('show');
+    if (els.feverBadge) els.feverBadge.classList.remove('show');
+    feverUntil = 0; feverBadgeShown = false; feverBadgeSec = -1;
+    if (chillActive()) endChill();
+    if (els.app) els.app.classList.remove('ta-low');
     hideHint();
-    var isRecord = score > best && score > 0;
-    if (score > best) {
-      best = score;
-      lsSet(LS_BEST, best);
-    }
-    els.goScore.textContent = fmt(score);
-    els.goBest.textContent = fmt(Math.max(best, score));
-    els.newRecord.style.display = isRecord ? '' : 'none';
-    var ml = Math.max(1, maxLevel);
-    els.goMaxImg.src = spriteSrc(ml);
-    els.goMaxImg.alt = catName(ml);
-    els.goMaxName.textContent = catName(ml);
-    if (els.goStage) els.goStage.textContent = tr('stageWord') + ' ' + activeStage() + ' · ' + stageName(activeStage());
-    els.overModal.classList.add('show');
-    els.overModal.setAttribute('aria-hidden', 'false');
+    var isRecord = finishRun();
+    resultTitleKey = titleKey || 'gameover';
+    showResultModal(isRecord);
     if (Snd) Snd.gameover();
     if (Snd) Snd.bgmGameOver();
     vibrate([40, 60, 40]);
     refreshShakeUI();
+    refreshDopaUI();
     updateHud();
+  }
+  function triggerGameOver() { endRun('gameover'); }
+  function triggerTimeAttackEnd() {
+    if (taEnding) return;
+    taEnding = true;
+    endRun('taTimeUp');
   }
 
   /* ============================================================
@@ -1678,6 +2398,12 @@
     lastMergeAt = now;
     comboTimer = COMBO_WINDOW + 0.4;
     showComboBanner(combo);
+    if (combo > runMaxCombo) runMaxCombo = combo;
+    if (combo > (totals.maxCombo || 0)) { totals.maxCombo = combo; checkTitles(); }
+    if (combo === 5) dailyEvent('combo5', 1);
+    missionOnCombo(combo);
+    // ⏱ 타임어택: 콤보 5연속 달성 → 「피버 폭발」 5초 (점수 ×2 + 황금 모찌 보너스)
+    if (mode === 'ta' && combo === TA_FEVER_COMBO) triggerFeverExplosion();
     return 1 + 0.25 * (combo - 1);
   }
 
@@ -1716,6 +2442,7 @@
       var mult = bumpCombo();
       var pts = Math.round(SP_BONUS.jokerDuo * mult * cfg.bonusMult);
       specialStats.jokerDuo++; specialStats.specialBonus += pts;
+      noteSpecial();
       addScore(pts);
       onScorePulse();
       fxRainbowBurst(mx, my, jvr, true);
@@ -1758,7 +2485,10 @@
     consumeCat(joker); consumeCat(other);
     var newLevel = other.level + 1;
     mergesCount++;
+    totals.merges = (totals.merges || 0) + 1;
+    dailyEvent('merges', 1);
     specialStats.rainbowMerges++;
+    noteSpecial();
     var isKingEvolve = newLevel >= LEVELS;
     if (isKingEvolve) specialStats.kingEvolve++;
     var mult = bumpCombo();
@@ -1769,6 +2499,7 @@
     born.sq.s = -0.36;
     born.sq.v = 3.4 + newLevel * 0.22;
     discover(newLevel);
+    missionOnLevel(newLevel);
     var pts = isKingEvolve
       ? Math.round(SP_BONUS.kingTouch * cfg.bonusMult * mult * feverMult())          // Lv10 대왕 모찌 → Lv11 + 보너스 점수 폭발!
       : Math.round((MERGE_BASE[newLevel] + SP_BONUS.jokerEvolve) * cfg.bonusMult * mult * feverMult());
@@ -1823,6 +2554,7 @@
     var mx = magnet.body.position.x, my = magnet.body.position.y;
     consumeCat(magnet);
     specialStats.magnetPulls++;
+    noteSpecial();
     var IMP = 277.8, i, c;
     // 반경 안 일반 모찌를 레벨별로 모아 가까운 순으로 짝꿍(pair) 만들기
     var groups = {};
@@ -1913,6 +2645,8 @@
     feverUntil = time + cfg.feverDuration;
     feverCount++;
     specialStats.feverTriggers++;
+    noteSpecial();
+    dailyEvent('fever', 1);
     var pts = Math.round(SP_BONUS.feverStar * cfg.bonusMult * feverMult());
     specialStats.specialBonus += pts;
     addScore(pts); onScorePulse();
@@ -2010,6 +2744,7 @@
     addFloater(bx, Math.max(geo.y0 + 30, by - band * 0.45), tr('smashWord'), 'boom', 38, 1.05);
     if (killed) specialStats.hammerKills += killed;
     specialStats.hammerBonks++;
+    noteSpecial();
     if (total > 0) { specialStats.specialBonus += total; addScore(total); onScorePulse(); }
     shake(8.5, 0.5);
     vibrate([40, 50, 40, 50, 90]);
@@ -2082,6 +2817,7 @@
     chillUntil = time + cfg.chillDuration;
     chillCount++;
     specialStats.chillTriggers++;
+    noteSpecial();
     for (var i = 0; i < cats.length; i++) applyChillToCat(cats[i]);
     var pts = Math.round(SP_BONUS.iceCool * cfg.bonusMult);
     specialStats.specialBonus += pts;
@@ -2195,6 +2931,7 @@
     }
     specialStats.bombExplosions++;
     specialStats.bombKills += removed;
+    noteSpecial();
     shake(5 + Math.min(7, R * 0.025), 0.4);
     vibrate([35, 45, 35, 45, 80]);
     if (Snd) { if (Snd.boom) Snd.boom(); if (Snd.pop) Snd.pop(); }
@@ -2214,6 +2951,8 @@
 
     var newLevel = a.level + 1;
     mergesCount++;
+    totals.merges = (totals.merges || 0) + 1;
+    dailyEvent('merges', 1);
     var mult = bumpCombo();
 
     if (newLevel > LEVELS) {
@@ -2239,6 +2978,7 @@
     born.sq.s = -0.36;
     born.sq.v = 3.4 + newLevel * 0.22;
     discover(newLevel);
+    missionOnLevel(newLevel);
 
     var base = MERGE_BASE[newLevel] || 0;
     var feverNow = feverActive();
@@ -2708,9 +3448,16 @@
 
   function update(dt) {
     if (adsPaused) return;               // 보상형 광고 시청 중에는 게임 시간·물리 정지
+    if (uiPaused()) return;              // 도감/오늘의 도전 모달을 열면 게임 일시정지
     time += dt;
 
     if (state === 'playing') {
+      // ⏱ 2분 타임어택 — 120초 카운트다운, 0이 되면 타임 업 결과 카드
+      if (mode === 'ta' && !taEnding) {
+        taLeft = Math.max(0, taLeft - dt);
+        updateTaHud();
+        if (taLeft <= 0) { triggerTimeAttackEnd(); return; }
+      }
       if (cooldown > 0) cooldown = Math.max(0, cooldown - dt);
       if (combo > 0) {
         comboTimer -= dt;
@@ -3894,6 +4641,10 @@
   }
 
   function onKeyDown(e) {
+    if (modalOpenId) {
+      if (e.key === 'Escape') { closeModal(); e.preventDefault(); }
+      return;
+    }
     if (state !== 'playing') return;
     var step = 14 * geo.base;
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
@@ -3958,6 +4709,42 @@
     els.stageAura = document.getElementById('stageAura');
     els.stageRibbon = document.getElementById('stageRibbon');
     els.stageRibbonText = document.getElementById('stageRibbonText');
+    // 2단계 도파민 refs
+    els.dopaBar = document.getElementById('dopaBar');
+    els.modeClassicBtn = document.getElementById('modeClassicBtn');
+    els.modeTaBtn = document.getElementById('modeTaBtn');
+    els.missionChip = document.getElementById('missionChip');
+    els.missionText = document.getElementById('missionText');
+    els.missionProg = document.getElementById('missionProg');
+    els.dailyBtn = document.getElementById('dailyBtn');
+    els.dailyDot = document.getElementById('dailyDot');
+    els.feverBurst = document.getElementById('feverBurst');
+    els.feverBurstTitle = document.getElementById('feverBurstTitle');
+    els.feverBurstSub = document.getElementById('feverBurstSub');
+    els.missionPop = document.getElementById('missionPop');
+    els.missionPopKicker = document.getElementById('missionPopKicker');
+    els.missionPopReward = document.getElementById('missionPopReward');
+    els.dexOpenBtn = document.getElementById('dexOpenBtn');
+    els.dexModal = document.getElementById('dexModal');
+    els.dexCloseBtn = document.getElementById('dexCloseBtn');
+    els.equipBadge = document.getElementById('equipBadge');
+    els.themeList = document.getElementById('themeList');
+    els.titleList = document.getElementById('titleList');
+    els.dailyModal = document.getElementById('dailyModal');
+    els.dailyCloseBtn = document.getElementById('dailyCloseBtn');
+    els.dailyDate = document.getElementById('dailyDate');
+    els.questList = document.getElementById('questList');
+    els.dailyAll = document.getElementById('dailyAll');
+    els.top5Classic = document.getElementById('top5Classic');
+    els.top5Ta = document.getElementById('top5Ta');
+    els.dailyShareBtn = document.getElementById('dailyShareBtn');
+    els.dopaToast = document.getElementById('dopaToast');
+    els.goTitle = document.getElementById('goTitle');
+    els.goCombo = document.getElementById('goCombo');
+    els.goMaxLv = document.getElementById('goMaxLv');
+    els.goTitleBadge = document.getElementById('goTitleBadge');
+    els.goTitleText = document.getElementById('goTitleText');
+    els.shareBtn = document.getElementById('shareBtn');
   }
 
   function buildDex() {
@@ -3971,12 +4758,24 @@
 
   function loadThemeSet(themeId, cb) {
     if (themeReady[themeId]) { if (cb) cb(); return; }
+    var theme = themeObj(themeId);
+    // 🎨 프로시저럴 테마(bunny/bear/fox/dino/sweet) — Canvas 일러스트를 동기 생성 (즉시 전환·60fps)
+    if (theme.procedural) {
+      var setP = SPRITE_SETS[themeId] || (SPRITE_SETS[themeId] = new Array(LEVELS));
+      if (window.MochiThemes && window.MochiThemes.render) {
+        for (var p = 1; p <= LEVELS; p++) {
+          try { setP[p - 1] = window.MochiThemes.render(themeId, p); } catch (e) { setP[p - 1] = null; }
+        }
+      }
+      themeReady[themeId] = true;
+      if (cb) cb();
+      return;
+    }
     var q = themeQueues[themeId] || (themeQueues[themeId] = []);
     if (cb) q.push(cb);
     if (q.started) return;
     q.started = true;
     var set = SPRITE_SETS[themeId] || (SPRITE_SETS[themeId] = new Array(LEVELS));
-    var theme = themeObj(themeId);
     var left = LEVELS;
     function finish() {
       if (--left > 0) return;
@@ -4030,7 +4829,7 @@
       }
     }
     loadThemeSet(gateTheme, gateDone);
-    // 다음 동물 세트는 백그라운드로 미리 로드 (2스테이지마다 바로 전환)
+    // 나머지 6테마도 미리 준비 (스테이지마다 바로 전환)
     for (var t = 0; t < THEME_CYCLE.length; t++) {
       (function (tid) {
         if (tid === gateTheme) return;
@@ -4061,6 +4860,45 @@
     if (els.shakeBtn) els.shakeBtn.addEventListener('click', onShakeClick);
     if (els.stageAura) els.stageAura.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.stageRibbon) els.stageRibbon.addEventListener('animationend', function () { this.classList.remove('show'); });
+    if (els.feverBurst) els.feverBurst.addEventListener('animationend', function () { this.classList.remove('show'); });
+    if (els.missionPop) els.missionPop.addEventListener('animationend', function () { this.classList.remove('show'); });
+
+    // ① 모드 토글 · ② 미션 · ④ 오늘의 도전
+    var mbtns = [els.modeClassicBtn, els.modeTaBtn];
+    for (var mb = 0; mb < mbtns.length; mb++) {
+      if (!mbtns[mb]) continue;
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          if (Snd) Snd.unlock();
+          setMode(btn.getAttribute('data-mode'));
+        });
+      })(mbtns[mb]);
+    }
+    if (els.dailyBtn) els.dailyBtn.addEventListener('click', function () { openModal('daily'); });
+    if (els.dexOpenBtn) els.dexOpenBtn.addEventListener('click', function () { openModal('dex'); });
+    if (els.dexStrip) els.dexStrip.addEventListener('click', function () { openModal('dex'); });
+    if (els.dexCloseBtn) els.dexCloseBtn.addEventListener('click', closeModal);
+    if (els.dailyCloseBtn) els.dailyCloseBtn.addEventListener('click', closeModal);
+    if (els.dexModal) els.dexModal.addEventListener('click', function (e) { if (e.target === els.dexModal) closeModal(); });
+    if (els.dailyModal) els.dailyModal.addEventListener('click', function (e) { if (e.target === els.dailyModal) closeModal(); });
+    if (els.themeList) els.themeList.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-theme]') : null;
+      if (!b || b.disabled) return;
+      setThemePref(b.getAttribute('data-theme'));
+    });
+    if (els.titleList) els.titleList.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-title]') : null;
+      if (!b || b.disabled) return;
+      equipTitle(b.getAttribute('data-title'));
+    });
+    if (els.shareBtn) els.shareBtn.addEventListener('click', function () {
+      copyShareCard();
+      flashShareButton(els.shareBtn, 'goShare', 'goCopied');
+    });
+    if (els.dailyShareBtn) els.dailyShareBtn.addEventListener('click', function () {
+      copyShareCard();
+      flashShareButton(els.dailyShareBtn, 'dailyShareBtn', 'dailyCopied');
+    });
 
     els.muteBtn.addEventListener('click', function () {
       muted = !muted;
@@ -4115,11 +4953,38 @@
     maxStageEver = Math.max(isFinite(mst) ? clamp(mst, 1, STAGE_COUNT) : 1, stageFromScore(best));
     bgmOn = lsGet(LS_BGM, '1') !== '0';
 
+    // ── 2단계 도파민 저장값 복원 ──
+    mode = lsGet(LS_MODE, 'classic') === 'ta' ? 'ta' : 'classic';
+    var bta = parseInt(lsGet(LS_BEST_TA, '0'), 10);
+    bestTa = isFinite(bta) && bta > 0 ? bta : 0;
+    try { collection = JSON.parse(lsGet(LS_COLL, '{}')) || {}; } catch (e) { collection = {}; }
+    try {
+      var ut = JSON.parse(lsGet(LS_UNLOCKED_THEMES, '["cat","dog"]'));
+      unlockedThemes = Array.isArray(ut) && ut.length ? ut : ['cat', 'dog'];
+    } catch (e2) { unlockedThemes = ['cat', 'dog']; }
+    if (unlockedThemes.indexOf('cat') < 0) unlockedThemes.unshift('cat');
+    themePref = lsGet(LS_THEME_PREF, 'auto');
+    if (themePref !== 'auto' && (!ANIMAL_THEMES[themePref] || unlockedThemes.indexOf(themePref) < 0)) themePref = 'auto';
+    try { unlockedTitles = JSON.parse(lsGet(LS_TITLES, '[]')) || []; } catch (e3) { unlockedTitles = []; }
+    equippedTitle = lsGet(LS_TITLE_EQ, '') || '';
+    if (equippedTitle && unlockedTitles.indexOf(equippedTitle) < 0) equippedTitle = '';
+    try {
+      var t5 = JSON.parse(lsGet(LS_TOP5, '{"classic":[],"ta":[]}')) || {};
+      top5 = { classic: Array.isArray(t5.classic) ? t5.classic : [], ta: Array.isArray(t5.ta) ? t5.ta : [] };
+    } catch (e4) { top5 = { classic: [], ta: [] }; }
+    try { daily = JSON.parse(lsGet(LS_DAILY, 'null')); } catch (e5) { daily = null; }
+    try {
+      var tt = JSON.parse(lsGet(LS_TOTALS, '{}')) || {};
+      totals = { merges: tt.merges | 0, plays: tt.plays | 0, maxCombo: tt.maxCombo | 0, maxLevel: tt.maxLevel | 0, specials: tt.specials | 0, grand: tt.grand | 0 };
+    } catch (e6) { totals = { merges: 0, plays: 0, maxCombo: 0, maxLevel: 0, specials: 0, grand: 0 }; }
+    initDaily();
+
     // stage background layers + optional ?stage=N preview + ?spawn=rainbow|bomb debug
     forcedStage = parseForcedStage();
     forcedSpawn = parseForcedSpawn();
     stage = forcedStage || 1;
     currentTheme = animalThemeForStage(activeStage());
+    unlockTheme(currentTheme, true);
     if (els.app) els.app.setAttribute('data-animal', currentTheme);
     currentPick = randomSpawnPick();
     nextPick = randomSpawnPick();
@@ -4155,6 +5020,9 @@
 
     bindEvents();
     applyLang(lang);
+    refreshDopaUI();
+    refreshEquipBadge();
+    refreshMissionUI();
     updateHud();
 
     loadSprites();
@@ -4166,12 +5034,34 @@
         return {
           state: state, score: score, best: best, combo: combo, maxLevel: maxLevel,
           merges: mergesCount, drops: dropsCount,
+          mode: mode, taLeft: +Math.max(0, taLeft).toFixed(2), bestTa: bestTa, modeBest: bestForMode(),
+          taHud: els.stageCount ? els.stageCount.textContent : '', taLow: !!(els.app && els.app.classList.contains('ta-low')),
+          feverBurstShown: !!(els.feverBurst && els.feverBurst.classList.contains('show')),
+          feverBurstText: els.feverBurstTitle ? els.feverBurstTitle.textContent : '',
+          feverBurstSub: els.feverBurstSub ? els.feverBurstSub.textContent : '',
+          feverExplosions: feverExplosionsTotal, runFeverExplosions: runFeverExplosions,
+          mission: mission ? { stage: mission.stage, type: mission.def.type, level: mission.def.level || 0, reward: mission.def.reward, progress: mission.done ? mission.target : missionProgressValue(), target: mission.target, done: !!mission.done, text: els.missionText ? els.missionText.textContent : '', prog: els.missionProg ? els.missionProg.textContent : '', popShown: !!(els.missionPop && els.missionPop.classList.contains('show')), popKicker: els.missionPopKicker ? els.missionPopKicker.textContent : '', popReward: els.missionPopReward ? els.missionPopReward.textContent : '' } : null,
+          lastMission: lastMissionResult,
+          themePref: themePref, unlockedThemes: unlockedThemes.slice(),
+          collectionCounts: (function () { var o = {}; for (var ci = 0; ci < THEME_CYCLE.length; ci++) { var tid = THEME_CYCLE[ci]; o[tid] = (collection[tid] || []).length; } return o; })(),
+          collectionTotal: collectionTotal(),
+          unlockedTitles: unlockedTitles.slice(), equippedTitle: equippedTitle, equippedTitleName: equippedTitle ? titleNameById(equippedTitle) : '',
+          top5: { classic: top5.classic.slice(), ta: top5.ta.slice() },
+          daily: { date: daily ? daily.date : '', quests: dailyQuestsFor(daily ? daily.date : todayKey()).map(function (q) { return { id: q.id, ico: q.ico, target: q.target, progress: Math.min(q.target, (daily.progress || {})[q.id] || 0), done: !!((daily.done || {})[q.id]), text: tr(q.key) }; }), allDone: dailyAllDone() },
+          modalOpen: modalOpenId,
+          modalShown: { dex: !!(els.dexModal && els.dexModal.classList.contains('show')), daily: !!(els.dailyModal && els.dailyModal.classList.contains('show')) },
+          toast: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
+          totals: { merges: totals.merges, plays: totals.plays, maxCombo: totals.maxCombo, maxLevel: totals.maxLevel, specials: totals.specials, grand: totals.grand },
+          runMaxCombo: runMaxCombo, lastResult: lastResult, resultTitle: els.goTitle ? els.goTitle.textContent : '',
+          shareText: lastResult ? buildShareText(lastResult) : '',
+          themeReadyAll: (function () { var o = {}; for (var ti = 0; ti < THEME_CYCLE.length; ti++) { var id = THEME_CYCLE[ti]; o[id] = !!themeReady[id] && !!(SPRITE_SETS[id] && SPRITE_SETS[id][0] && SPRITE_SETS[id][0].naturalWidth); } return o; })(),
           dangerTimer: +dangerTimer.toFixed(2), dangerActive: dangerActive,
           currentLevel: currentPick.level, nextLevel: nextPick.level,
           currentSpecial: currentPick.special, nextSpecial: nextPick.special,
           currentPick: { level: currentPick.level, special: currentPick.special },
           nextPick: { level: nextPick.level, special: nextPick.special },
-          theme: currentTheme, themeReady: { cat: !!themeReady.cat, dog: !!themeReady.dog },
+          theme: currentTheme, themeObjId: themeObj(currentTheme).id, themeSpriteKind: themeObj(currentTheme).procedural ? 'proc' : 'png',
+          themeReady: { cat: !!themeReady.cat, dog: !!themeReady.dog, bunny: !!themeReady.bunny, bear: !!themeReady.bear, fox: !!themeReady.fox, dino: !!themeReady.dino, sweet: !!themeReady.sweet },
           forcedSpawn: forcedSpawn, specialCfg: specialConfig(activeStage()),
           specialStats: {
             spawned: specialStats.spawned, rainbowMerges: specialStats.rainbowMerges, jokerDuo: specialStats.jokerDuo,
@@ -4204,7 +5094,7 @@
           themeLineShown: !!(els.stageBannerTheme && els.stageBannerTheme.classList.contains('show')),
           nextOrbClass: els.nextOrb ? els.nextOrb.className : '',
           nextOrbSpecial: els.nextOrb ? els.nextOrb.getAttribute('data-special') : '',
-          nextImgSrc: els.nextImg ? els.nextImg.getAttribute('src') : '',
+          nextImgSrc: (function () { var s = els.nextImg ? (els.nextImg.getAttribute('src') || '') : ''; return s.indexOf('data:') === 0 ? ('data-url(' + s.length + ')') : s; })(),
           discovered: Array.from(discovered),
           spritesReady: spritesReady, lang: lang, muted: muted, bgmOn: bgmOn,
           bgm: (Snd && Snd.bgmState) ? Snd.bgmState() : null,
@@ -4228,7 +5118,7 @@
             return { level: c.level, special: c.special, x: Math.round(c.body.position.x), y: Math.round(c.body.position.y), r: Math.round(c.pr), pr: Math.round(c.pr), vr: Math.round(c.vr),
               angle: +(c.body.angle % TAU).toFixed(3), angleRaw: +c.body.angle.toFixed(3), angVel: +c.body.angularVelocity.toFixed(3), speed: +c.body.speed.toFixed(2), chilled: !!c._chilled,
               rest: +c.body.restitution.toFixed(3), fr: +c.body.friction.toFixed(3),
-              fuse: !!c.fuseStarted, img: (c.img && c.img.src) ? String(c.img.src).split('/').pop() : '' };
+              fuse: !!c.fuseStarted, img: (c.img && c.img._srcTag) ? c.img._srcTag : ((c.img && c.img.src) ? String(c.img.src).split('/').pop() : '') };
           }),
           geo: {
             x0: Math.round(g.x0 || 0), x1: Math.round(g.x1 || 0), y0: Math.round(g.y0 || 0), y1: Math.round(g.y1 || 0),
@@ -4320,12 +5210,29 @@
         n = clamp(n | 0, 1, STAGE_COUNT);
         if (state === 'playing') {
           score = STAGE_CUM[n - 1]; stage = n; grandMaster = false;
+          if (n > maxStageEver) { maxStageEver = n; lsSet(LS_MAXSTAGE, maxStageEver); }
           var th = animalThemeForStage(n);
           if (th !== currentTheme) setAnimalTheme(th, { keepDiscovered: true });
-          setStageBg(n, true); buildAmbient(); updateHud(); refreshShakeUI();
+          checkTitles();
+          setStageBg(n, true); buildAmbient(); initMission(stage); updateHud(); refreshShakeUI(); refreshDopaUI();
         }
         return activeStage();
       },
+      // ── 2단계 도파민 테스트 훅 ──
+      setMode: function (m) { return setMode(m, { force: true }); },
+      setTaLeft: function (s) { taLeft = clamp(+s || 0, 0, TA_DURATION); refreshStageUI(); updateTaHud(); return taLeft; },
+      setThemePref: function (id) { return setThemePref(id || 'auto'); },
+      unlockTheme: function (id) { unlockTheme(id, true); return unlockedThemes.slice(); },
+      equipTitle: function (id) { return equipTitle(id); },
+      openDex: function () { openModal('dex'); return modalOpenId; },
+      openDaily: function () { openModal('daily'); return modalOpenId; },
+      closeModal: function () { closeModal(); return modalOpenId; },
+      completeMission: function () { if (mission && !mission.done) { mission.progress = mission.target; completeMission(); } return mission ? { done: mission.done, reward: mission.def.reward } : null; },
+      triggerFeverExplosion: function () { triggerFeverExplosion(); return feverExplosionsTotal; },
+      share: function () { return copyShareCard(); },
+      getShareText: function () { return buildShareText(lastResult); },
+      setDailyDate: function (d) { daily = { date: String(d), progress: {}, done: {} }; try { lsSet(LS_DAILY, JSON.stringify(daily)); } catch (e) {} refreshDopaUI(); if (modalOpenId === 'daily') renderDailyModal(); return daily.date; },
+      dailyQuestsFor: function (d) { return dailyQuestsFor(d).map(function (q) { return q.id; }); },
       shakeNow: function () { onShakeClick(); },
       geo: function () { return geo; }
     };
