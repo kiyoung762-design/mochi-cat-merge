@@ -125,6 +125,24 @@
     var boost = level >= 9 ? 1.25 : (level >= 6 ? 1.1 : 1);
     bell(f, t, 0.46 * (level >= 8 ? 1.3 : 1), 0.26 * boost, level >= 7 ? 1.2 : 0.9);
     if (combo > 1) bell(f * 2, t + 0.045, 0.30, 0.085, 0.7);
+    // 🎹 콤보가 올라갈수록 화음이 켜켜이 — 3콤보부터 3화음, 5콤보부터 반짝 아르페지오, 7콤보+ 피버 하모니
+    if (combo >= 3) {
+      var cg = 0.085 + Math.min(0.06, (combo - 3) * 0.01);
+      bell(f * (combo >= 7 ? 1.5 : 1.25), t + 0.03, 0.4, cg, 0.95);
+      bell(f * 1.5, t + 0.06, 0.42, cg * 0.92, 0.95);
+      bell(f * 2, t + 0.1, 0.34, cg * 0.72, 0.85);
+    }
+    if (combo >= 5) {
+      var arp = [f * 2, f * 2.5, f * 3, f * 4];
+      var ap = 0.06 + Math.min(0.05, (combo - 5) * 0.008);
+      for (var i = 0; i < arp.length; i++) bell(arp[i], t + 0.12 + i * 0.05, 0.28, ap, 1.15);
+    }
+    if (combo >= 7) {
+      // 피버 콤보 — 반짝이는 고음 스파클 + 부드러운 저음 패드 + 상승 글리스
+      tone('sine', f * 2, f * 4, t, 0.3, 0.05);
+      bell(f * 0.5, t, 0.52, 0.065 * boost, 0.45);
+      for (var k = 0; k < 4; k++) bell(f * (3 + Math.random() * 3), t + 0.2 + Math.random() * 0.26, 0.26, 0.05, 0.75);
+    }
     if (level >= 9) {
       bell(f * 1.5, t + 0.085, 0.34, 0.11, 0.8);
       bell(f * 2, t + 0.14, 0.36, 0.09, 0.8);
