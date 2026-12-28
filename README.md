@@ -92,6 +92,14 @@ python3 -m http.server 8765
 
 `?spawn=rainbow` / `?spawn=bomb` 을 붙이면 그 스페셜 모찌가 매번 나와 🌈 조커 합체 · 💣 폭탄 폭발을 바로 확인할 수 있습니다(예: `?stage=2&spawn=rainbow`, `?stage=3&spawn=bomb`). 평소 플레이에는 아무 영향이 없습니다.
 
+## 구글 플레이 (Android) · 개인정보처리방침
+
+- **개인정보처리방침**: [`privacy.html`](./privacy.html) (KO / EN / JA · 시행일 2026-12-29)
+- **패키지명**: `com.daonsoft.mochicatmerge` · versionName `2.0.0` · versionCode `1` · minSdk 24 / targetSdk 36
+- **디지털 자산 링크 (App Links)**: [`/.well-known/assetlinks.json`](./.well-known/assetlinks.json) — 업로드 키 SHA-256 `58:83:C5:DA:30:9E:28:56:A5:87:A8:59:F5:FE:6E:BC:07:CC:FF:6E:C2:8F:D0:BD:5B:6E:FA:05:25:FC:D5:38` 기재.
+  - **추후 메모**: Play Console에서 **Play 앱 서명(App signing)** 을 켜면 *앱 무결성 → 앱 서명 키 인증서* 의 SHA-256을 이 파일의 `sha256_cert_fingerprints` 배열에 **추가**해야 한다(업로드 키 지문은 함께 유지).
+- **웹 호스팅**: GitHub Pages `main` / root · `.nojekyll` 있음 · 앱은 `https://kiyoung762-design.github.io/mochi-cat-merge/` 를 전체 화면 WebView로 로드한다(UA 접미사 `MochiAndroid/2.0.0`).
+
 ## 라이선스
 
 - 게임 코드·아트: © DAONSOFT. All rights reserved.

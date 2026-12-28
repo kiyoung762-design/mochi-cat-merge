@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.daonsoft.mochicatmerge",
+      "sha256_cert_fingerprints": [
+        "58:83:C5:DA:30:9E:28:56:A5:87:A8:59:F5:FE:6E:BC:07:CC:FF:6E:C2:8F:D0:BD:5B:6E:FA:05:25:FC:D5:38"
+      ]
+    }
+  }
+]
