@@ -393,6 +393,7 @@
   var lastResult = null;
   var resultTitleKey = 'gameover';
   var modalOpenId = null;            // 'dex' | 'daily' | null
+  var matchOpen = false;             // 🃏 모찌 짝맞추기 미니게임 열림 — 열려 있는 동안 본판 일시정지
   var toastTimerId = 0, shareFlashTimer = 0;
   var clearCardShown = false, clearCardTimer = 0, clearCardHideTimer = 0, clearCardTheme = '', clearCardInfo = null;
   var albumOpen = false, albumViewTheme = '';
@@ -1260,7 +1261,20 @@
     modalOpenId = null;
     refreshShakeUI();
   }
-  function uiPaused() { return modalOpenId != null; }
+  function uiPaused() { return modalOpenId != null || matchOpen; }
+
+  // 🃏 모찌 짝맞추기 — 열고 닫을 때 본판 게임 일시정지/재개 (js/match.js 가 mochi:match 이벤트를 보낸다)
+  function onMatchEvent(e) {
+    matchOpen = !!(e && e.detail && e.detail.open);
+    if (matchOpen) {
+      dragging = false;
+      pointerId = null;
+      if (modalOpenId) closeModal();
+      if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
+      if (Snd && Snd.unlock) Snd.unlock();
+    }
+    refreshShakeUI();
+  }
   function noteSpecial() {
     totals.specials = (totals.specials || 0) + 1;
     dailyEvent('specials', 1);
@@ -1300,6 +1314,7 @@
     if (modalOpenId === 'daily') renderDailyModal();
     if (clearCardInfo) paintClearCard();
     if (albumOpen) paintAlbumView();
+    if (window.MochiMatch && window.MochiMatch.refreshLang) window.MochiMatch.refreshLang();
     updateHud();
   }
 
@@ -4833,6 +4848,7 @@
   }
 
   function onKeyDown(e) {
+    if (matchOpen) return;             // 🃏 짝맞추기 화면에서는 본판 키 조작 차단 (Esc 닫기는 match.js가 처리)
     if (albumOpen) {
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { closeAlbumView(); e.preventDefault(); }
       return;
@@ -5071,6 +5087,7 @@
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onPointerCancel);
+    window.addEventListener('mochi:match', onMatchEvent);          // 🃏 짝맞추기 열림/닫힘 → 본판 일시정지
     window.addEventListener('devicemotion', onDeviceMotion);      // 📱 폰을 흔들면 모찌 믹스!
 
     els.startBtn.addEventListener('click', function () { startGame(); });
@@ -5281,6 +5298,8 @@
           daily: { date: daily ? daily.date : '', quests: dailyQuestsFor(daily ? daily.date : todayKey()).map(function (q) { return { id: q.id, ico: q.ico, target: q.target, progress: Math.min(q.target, (daily.progress || {})[q.id] || 0), done: !!((daily.done || {})[q.id]), text: tr(q.key) }; }), allDone: dailyAllDone() },
           modalOpen: modalOpenId,
           modalShown: { dex: !!(els.dexModal && els.dexModal.classList.contains('show')), daily: !!(els.dailyModal && els.dailyModal.classList.contains('show')) },
+          matchOpen: matchOpen,
+          match: (window.MochiMatch && window.MochiMatch.state) ? window.MochiMatch.state() : null,
           toast: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
           totals: { merges: totals.merges, plays: totals.plays, maxCombo: totals.maxCombo, maxLevel: totals.maxLevel, specials: totals.specials, grand: totals.grand },
           runMaxCombo: runMaxCombo, lastResult: lastResult, resultTitle: els.goTitle ? els.goTitle.textContent : '',
@@ -5474,6 +5493,8 @@
       equipTitle: function (id) { return equipTitle(id); },
       openDex: function () { openModal('dex'); return modalOpenId; },
       openDaily: function () { openModal('daily'); return modalOpenId; },
+      openMatch: function (d) { if (window.MochiMatch) window.MochiMatch.open(d); return matchOpen; },
+      closeMatch: function () { if (window.MochiMatch) window.MochiMatch.close(); return matchOpen; },
       closeModal: function () { closeModal(); return modalOpenId; },
       completeMission: function () { if (mission && !mission.done) { mission.progress = mission.target; completeMission(); } return mission ? { done: mission.done, reward: mission.def.reward } : null; },
       triggerFeverExplosion: function () { triggerFeverExplosion(); return feverExplosionsTotal; },

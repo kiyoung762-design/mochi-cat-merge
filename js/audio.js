@@ -308,6 +308,49 @@
     tone('sine', 660, 330, t, 0.45, 0.06);
   }
 
+  /* 🃏 모찌 짝맞추기 — 카드 뒤집기 · 짝 성공(콤보 화음) · 짝 실패 · 클리어 팡파르 */
+  function matchFlip() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    noise(t, 0.05, 0.075, 2800);
+    tone('sine', 420, 690, t, 0.09, 0.11);
+  }
+
+  function matchPair(combo) {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.005;
+    var c = Math.max(1, combo || 1);
+    var idx = Math.max(0, Math.min(SCALE.length - 1, c + 1));
+    var f = SCALE[idx];
+    bell(f, t, 0.42, 0.24, 1.0);
+    bell(f * 1.5, t + 0.055, 0.34, 0.11, 0.9);
+    if (c >= 2) {
+      bell(f * 2, t + 0.11, 0.32, 0.09, 0.95);
+      bell(f * 1.25, t + 0.03, 0.36, 0.075, 0.85);
+    }
+    if (c >= 3) {
+      var arp = [f * 2, f * 2.5, f * 3, f * 4];
+      for (var i = 0; i < arp.length; i++) bell(arp[i], t + 0.16 + i * 0.05, 0.28, 0.07, 1.1);
+    }
+  }
+
+  function matchWrong() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    tone('triangle', 330, 240, t, 0.13, 0.12);
+    tone('sine', 294, 210, t + 0.09, 0.15, 0.085);
+  }
+
+  function matchWin() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    var arp = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+    for (var i = 0; i < arp.length; i++) bell(arp[i], t + i * 0.07, 0.6, 0.2, 1.1);
+    var chord = [523.25, 659.25, 783.99, 1046.5];
+    for (var j = 0; j < chord.length; j++) bell(chord[j], t + 0.58, 0.95, 0.12, 0.65);
+    for (var k = 0; k < 8; k++) bell(1568 + Math.random() * 1400, t + 0.62 + Math.random() * 0.5, 0.22, 0.05, 0.55);
+  }
+
   function gameover() {
     if (!ready()) return;
     var t = ctx.currentTime + 0.01;
@@ -464,6 +507,10 @@
     ding: ding,
     fever: fever,
     chill: chill,
+    matchFlip: matchFlip,
+    matchPair: matchPair,
+    matchWrong: matchWrong,
+    matchWin: matchWin,
     gameover: gameover,
     initBgm: initBgm,
     setBgmOn: setBgmOn,

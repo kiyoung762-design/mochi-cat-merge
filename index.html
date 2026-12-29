@@ -27,13 +27,14 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261229a">
+  <link rel="stylesheet" href="styles.css?v=20261229b">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20261229a" defer></script>
-  <script src="js/audio.js?v=20261229a" defer></script>
-  <script src="js/themes.js?v=20261229a" defer></script>
-  <script src="js/ads.js?v=20261229a" defer></script>
-  <script src="js/game.js?v=20261229a" defer></script>
+  <script src="js/i18n.js?v=20261229b" defer></script>
+  <script src="js/audio.js?v=20261229b" defer></script>
+  <script src="js/match.js?v=20261229b" defer></script>
+  <script src="js/themes.js?v=20261229b" defer></script>
+  <script src="js/ads.js?v=20261229b" defer></script>
+  <script src="js/game.js?v=20261229b" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -169,7 +170,10 @@
     <!-- 진화 도감 미니 바 -->
     <section class="dex" aria-label="Evolution dex">
       <div class="dex-head">
-        <button type="button" class="dex-title-btn" id="dexOpenBtn" aria-label="도감 · 컬렉션 · 칭호"><span aria-hidden="true">📖</span> <span data-i18n="dex">진화 도감</span></button>
+        <div class="dex-head-left">
+          <button type="button" class="dex-title-btn" id="dexOpenBtn" aria-label="도감 · 컬렉션 · 칭호"><span aria-hidden="true">📖</span> <span data-i18n="dex">진화 도감</span></button>
+          <button type="button" class="match-open-btn" id="matchOpenBtn" aria-label="모찌 짝맞추기 카드 미니게임" title="모찌 짝맞추기"><span aria-hidden="true">🃏</span> <span data-i18n="matchBtn">짝맞추기</span></button>
+        </div>
         <button type="button" id="shakeBtn" class="skill-btn" aria-label="흔들기" title="흔들기">
           <span class="skill-paw" id="shakeIco" aria-hidden="true">🐾</span>
           <span class="skill-label" id="shakeLabel">흔들기</span>
@@ -318,6 +322,74 @@
         <h2 class="album-view-title" id="albumViewerTitle">모찌 고양이 친구들</h2>
         <span class="album-view-sub" id="albumViewSub">STAGE 1 · 햇살 베이커리</span>
         <span class="album-view-hint" data-i18n="albumViewHint">탭해서 닫기</span>
+      </div>
+    </div>
+
+    <!-- 🃏 모찌 짝맞추기 — 클리어 동물 일러스트 7종 카드 짝맞추기 미니게임 -->
+    <div class="match-screen" id="matchScreen" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="matchTitle">
+      <div class="match-inner" id="matchInner">
+        <header class="match-top">
+          <button type="button" class="match-back" id="matchBackBtn"><span data-i18n="matchBack">← 본판으로</span></button>
+          <h2 class="match-title" id="matchTitle" data-i18n="matchTitle">🃏 모찌 짝맞추기</h2>
+          <div class="match-icons">
+            <button type="button" class="match-icon-btn" id="matchBgmBtn" aria-label="배경음악 끄기" aria-pressed="true" title="배경음악 끄기"><span id="matchBgmIcon" aria-hidden="true">🎵</span></button>
+            <button type="button" class="match-icon-btn" id="matchMuteBtn" aria-label="소리 끄기" aria-pressed="false" title="소리 끄기"><span id="matchMuteIcon" aria-hidden="true">🔊</span></button>
+          </div>
+        </header>
+
+        <div class="match-diffs" id="matchDiffs" role="group" aria-label="Difficulty">
+          <button type="button" class="match-diff" data-diff="easy" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🐣</span><span class="md-name" data-i18n="matchDiffEasy">쉬움</span></span>
+            <span class="md-meta" data-diff-meta="easy">4쌍 · 8장</span>
+            <span class="md-best" data-diff-best="easy"></span>
+          </button>
+          <button type="button" class="match-diff" data-diff="normal" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🐰</span><span class="md-name" data-i18n="matchDiffNormal">보통</span></span>
+            <span class="md-meta" data-diff-meta="normal">6쌍 · 12장</span>
+            <span class="md-best" data-diff-best="normal"></span>
+          </button>
+          <button type="button" class="match-diff" data-diff="hard" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🔥</span><span class="md-name" data-i18n="matchDiffHard">도전</span></span>
+            <span class="md-meta" data-diff-meta="hard">7쌍 · 14장</span>
+            <span class="md-best" data-diff-best="hard"></span>
+          </button>
+        </div>
+
+        <div class="match-hud" id="matchHud">
+          <div class="mh-stat"><span class="mh-label" data-i18n="matchTime">시간</span><b id="matchTime">00:00</b></div>
+          <div class="mh-stat mh-tries"><span class="mh-label" data-i18n="matchTries">시도</span><b id="matchTries">0</b><span class="mh-stars" id="matchStars" aria-hidden="true"><i>★</i><i>★</i><i>★</i></span></div>
+          <div class="mh-stat mh-combo" id="matchComboWrap"><span class="mh-label" data-i18n="matchCombo">콤보</span><b id="matchCombo">×0</b></div>
+          <div class="mh-stat"><span class="mh-label" data-i18n="matchScore">점수</span><b id="matchScore">0</b></div>
+        </div>
+
+        <div class="match-board-wrap" id="matchBoardWrap">
+          <div class="match-tip" id="matchTip" data-i18n="matchPreview">잠깐! 카드를 외워둬요 👀</div>
+          <div class="match-board" id="matchBoard" data-diff="easy" role="group" aria-label="Card board"></div>
+          <div class="match-banner" id="matchBanner" aria-live="polite"></div>
+        </div>
+
+        <div class="match-foot" id="matchFoot"><span id="matchHint" data-i18n="matchHint">같은 친구 2장을 맞추면 콤보 보너스!</span></div>
+      </div>
+
+      <!-- 클리어 축하 -->
+      <div class="match-clear" id="matchClear" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="matchClearTitle">
+        <div class="match-clear-card" id="matchClearCard">
+          <span class="match-confetti" id="matchConfetti" aria-hidden="true"></span>
+          <div class="match-clear-stars" id="matchClearStars" role="img" aria-label=""><span>★</span><span>★</span><span>★</span></div>
+          <h3 class="match-clear-title" id="matchClearTitle" data-i18n="matchClear">🎉 클리어!</h3>
+          <p class="match-clear-sub" id="matchClearSub"></p>
+          <div class="match-clear-stats">
+            <div class="mcs"><span class="mh-label" data-i18n="matchTime">시간</span><b id="matchClearTime">00:00</b></div>
+            <div class="mcs"><span class="mh-label" data-i18n="matchTries">시도</span><b id="matchClearTries">0</b></div>
+            <div class="mcs"><span class="mh-label" data-i18n="matchScore">점수</span><b id="matchClearScore">0</b></div>
+          </div>
+          <div class="match-clear-best" id="matchClearBest"></div>
+          <div class="match-clear-actions">
+            <button type="button" class="mc-btn mc-again" id="matchAgainBtn" data-i18n="matchAgain">다시 하기</button>
+            <button type="button" class="mc-btn mc-next" id="matchNextBtn" data-i18n="matchNext">다음 난이도 ▶</button>
+            <button type="button" class="mc-btn mc-main" id="matchMainBtn" data-i18n="matchToMain">본판으로</button>
+          </div>
+        </div>
       </div>
     </div>
 
