@@ -116,6 +116,17 @@
   var DEVICE_SHAKE_THRESHOLD = 12;     // accelerationIncludingGravity 변화량 임계값 (m/s²)
   var DEVICE_SHAKE_GAP_MS = 60;        // 샘플 최소 간격 (ms)
   var DEVICE_SHAKE_COOLDOWN = 1.6;     // 초 — 오작동 방지 쿨타임
+  // 🐾 흔들기 = 옆으로(좌우) 스웨이!
+  //  · 펄스 5번(0.18초 간격)마다 좌↔우 교대 — 버튼은 좌→우→좌→우→좌, 폰 흔들기는 실제 좌우 가속도 부호가 첫 방향
+  //  · 물리: 수평 X축 임펄스가 주력, 수직 들썩임은 살짝(위험선 헤드룸 유지)
+  //  · 시각: 유리통 스웨이 = 캔버스 dx(±7·base) + CSS translateX(±5px) → 최대 12px (390 화면에서 유리통이 잘리지 않음)
+  var SHAKE_SWAY_AMP = 7;              // 캔버스 좌우 스웨이 진폭 (design px × geo.base)
+  var SHAKE_SWAY_LIFT = 1.2;           // 캔버스 세로 들썩임 (design px × geo.base) — 최소
+  var SHAKE_CSS_AMP = 5;               // CSS @keyframes jarShakeX translateX 진폭 (px)
+  var SHAKE_HVX = [6.2, 9.4];          // 1차 좌우 임펄스 (px/step)
+  var SHAKE_HVX2 = [4.4, 6.8];         // 2차 마무리 좌우 스웨이 (px/step)
+  var SHAKE_HVY = [0.6, 1.6];          // 1차 살짝 들썩임 (px/step)
+  var SHAKE_HVY2 = [0.4, 1.2];         // 2차 살짝 들썩임 (px/step)
 
   /* ---------------- SPECIAL MOCHI — 6종: 🌈 조커 · 💣 폭탄 · 🧲 자석 · ✨ 피버 별 · 🔨 뿅망치 · ❄️ 쿨 젤리 ---------------- */
   var SPECIAL_NONE = 0, SPECIAL_RAINBOW = 1, SPECIAL_BOMB = 2, SPECIAL_MAGNET = 3, SPECIAL_STAR = 4, SPECIAL_HAMMER = 5, SPECIAL_ICE = 6;
@@ -337,10 +348,13 @@
   var stageClearLock = false, stageClearTimer = 0, clearQueue = [], clearBonusTotal = 0, grandMaster = false;
   var ambient = [];
   var shakesLeft = SHAKE_FREE_PER_RUN, shakesTotal = 0, shakeCooldown = 0, shakeAnimT = 0, shakeDurCur = SHAKE_DUR, shakeSide = 1, shakePulses = 0;
+  var shakeDir = -1;                    // 이번 흔들기의 첫 스웨이 방향 (+1 오른쪽, -1 왼쪽 · 버튼은 항상 왼쪽 먼저 = 좌→우→좌)
+  var shakeDiag = { dir: -1, pulses: [], maxVX: 0, maxVY: 0, maxVYUp: 0, maxVYDown: 0, maxSpeed: 0, escapes: 0, maxPen: 0, maxPenX: 0, maxPenY: 0 };   // 검증용 진단
   var adBusy = false, adsPaused = false;
   var shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
   var motionAsked = false, motionPermission = 'none', motionEvents = 0, motionLastDelta = 0, motionReadyAt = 0;
   var lastMotionX = null, lastMotionY = 0, lastMotionZ = 0, lastMotionT = 0;
+  var motionLastDx = 0, motionDir = 0, lastMotionDir = 0;
 
   var score = 0, maxLevel = 0, combo = 0, comboTimer = 0, lastMergeAt = -99;
   var mergesCount = 0, dropsCount = 0;
@@ -1711,9 +1725,11 @@
     initMission(stage);
     stageClearLock = false; stageClearTimer = 0; clearQueue = []; clearBonusTotal = 0;
     grandMaster = (stage >= STAGE_COUNT) && false;
-    shakesLeft = SHAKE_FREE_PER_RUN; shakesTotal = 0; shakeCooldown = 0; shakeAnimT = 0; shakePulses = 0; shakeSide = 1;
+    shakesLeft = SHAKE_FREE_PER_RUN; shakesTotal = 0; shakeCooldown = 0; shakeAnimT = 0; shakePulses = 0; shakeSide = 1; shakeDir = -1;
+    shakeDiag = { dir: -1, pulses: [], maxVX: 0, maxVY: 0, maxVYUp: 0, maxVYDown: 0, maxSpeed: 0, escapes: 0, maxPen: 0, maxPenX: 0, maxPenY: 0 };
+    stopBoardShakeX();
     shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
-    motionReadyAt = 0; lastMotionT = 0; lastMotionX = null; motionLastDelta = 0;
+    motionReadyAt = 0; lastMotionT = 0; lastMotionX = null; motionLastDelta = 0; motionLastDx = 0; motionDir = 0; lastMotionDir = 0;
     requestMotionPermission();                 // iOS 13+ : 시작하기 탭(사용자 제스처)에서 조용히 권한 요청
     stageBannerUntil = 0;
     if (els.stageBanner) els.stageBanner.classList.remove('show');
@@ -2279,7 +2295,7 @@
     els.shakeBtn.setAttribute('title', label);
   }
 
-  function performShake() {
+  function performShake(dir) {
     if (state !== 'playing') return false;
     if (shakeCooldown > 0) return false;
     shakesTotal++;
@@ -2287,12 +2303,29 @@
     shakeDurCur = SHAKE_DUR;
     shakeAnimT = SHAKE_DUR;
     shakeDangerFreeUntil = time + SHAKE_DANGER_PAUSE;   // 흔드는 동안 + 직후 2.2초 위험 타이머 정지!
-    shakeSide = -shakeSide;
+    // 🎯 옆으로 흔들기 — 폰 흔들기는 실제 좌우 가속도 부호(dir), 버튼은 좌→우→좌 왕복(왼쪽 먼저)
+    shakeDir = (dir === 1 || dir === -1) ? dir : -1;
+    shakeSide = -shakeDir;              // 앞발은 미는 방향의 반대쪽 가장자리에서 들어와 민다
     shakePulses = 0;
+    shakeDiag = { dir: shakeDir, pulses: [], maxVX: 0, maxVY: 0, maxVYUp: 0, maxVYDown: 0, maxSpeed: 0, escapes: 0, maxPen: 0, maxPenX: 0, maxPenY: 0 };
+    startBoardShakeX(shakeDir);         // CSS @keyframes jarShakeX — 보드 좌우 왕복
     if (Snd && Snd.shake) Snd.shake();
     vibrate(40);
     refreshShakeUI();
     return true;
+  }
+
+  /* ---------------- 🐾 좌우 스웨이 시각 연출 (CSS @keyframes jarShakeX) ---------------- */
+  function startBoardShakeX(dir) {
+    if (!els.stage) return;
+    els.stage.style.setProperty('--shake-x', (dir * SHAKE_CSS_AMP) + 'px');
+    els.stage.style.setProperty('--shake-dur', SHAKE_DUR + 's');
+    els.stage.classList.remove('shake-x');
+    void els.stage.offsetWidth;         // 리플로우 — 연속 흔들기에서도 처음부터 다시 재생
+    els.stage.classList.add('shake-x');
+  }
+  function stopBoardShakeX() {
+    if (els.stage) els.stage.classList.remove('shake-x');
   }
 
   /* ---------------- 📱 DeviceMotion — 폰 흔들기 감지 ---------------- */
@@ -2322,21 +2355,29 @@
     // 좌우로 흔드는 움직임(x)에 가중치 — 합성 가속도 변화량
     var delta = Math.abs(dx) * 1.15 + Math.abs(dy) * 0.55 + Math.abs(dz) * 0.55;
     motionLastDelta = Math.round(delta * 10) / 10;
+    motionLastDx = Math.round(dx * 10) / 10;
     if (delta < DEVICE_SHAKE_THRESHOLD) return;
     if (state !== 'playing' || adBusy || adsPaused) return;
     if (time < motionReadyAt) return;            // 1.6초 쿨타임 — 오작동 방지
     motionReadyAt = time + DEVICE_SHAKE_COOLDOWN;
-    requestShake('motion');
+    // 🎯 실제 좌우 방향(부호): 오른쪽으로 흔들면 +1, 왼쪽으로 흔들면 -1
+    //    x 변화가 거의 없으면(세로 흔들기) linear acceleration.x 부호 → 그것도 없으면 직전 방향 반대
+    var dirX = dx;
+    if (Math.abs(dirX) < 1.5 && e.acceleration && typeof e.acceleration.x === 'number') dirX = e.acceleration.x;
+    if (Math.abs(dirX) < 1.5) dirX = (lastMotionDir === 0 ? 1 : -lastMotionDir);
+    motionDir = dirX >= 0 ? 1 : -1;
+    lastMotionDir = motionDir;
+    requestShake('motion', motionDir);
   }
 
   // 무료 7회 → 8번째부터 보상형 광고 모달 → 완료 시 즉시 흔들기
-  function requestShake(source) {
+  function requestShake(source, dir) {
     if (state !== 'playing' || adBusy || adsPaused) return false;
     if (shakeCooldown > 0) return false;
     if (shakesLeft > 0) {
       shakesLeft--;
       if (source === 'motion') shakeStats.motion++; else shakeStats.button++;
-      performShake();
+      performShake(dir);
       refreshShakeUI();
       return true;
     }
@@ -2351,7 +2392,7 @@
       adsPaused = false;
       shakeCooldown = 0;
       shakeStats.adShakes++;
-      performShake();
+      performShake(dir);
       refreshShakeUI();
     }, function onClose() {
       adBusy = false;
@@ -2361,62 +2402,114 @@
     return true;
   }
 
-  /* 🐾 흔들기 2단계 믹스 — 1차: 강한 수직+좌우 교차 임펄스(기존 대비 ~1.75배) · 2차: 작은 모찌가 큰 모찌 틈으로 굴러 들어가도록 뒤섞기.
-     안전: 위험선 위로는 절대 못 넘치게 클램프 · 유리통 안으로 위치/속도 상한 클램프 · 흔드는 동안 + 2.2초 위험 타이머 정지 */
+  /* 🐾 흔들기 2단계 믹스 — 이제 '옆으로'!
+     · 물리: 좌우(수평 X축) 왕복 임펄스가 주력 — 유리통이 좌→우→좌로 쏠릴 때마다 떡고양이들이 벽 쪽으로 좌르륵 밀려 부딪히고 합쳐진다
+     · 세로는 살짝 들썩임뿐(위험선 위로는 절대 못 넘침 — upFactor 헤드룸 유지)
+     · 1차(펄스 0·1·2) 강하게 좌↔우, 2차(펄스 3·4)는 ±12% 흩뿌림을 섞어 마무리
+     · 안전: 속도 상한 + 위치 클램프 + 벽 반대로 부드러운 복원(containCatsDuringShake) · 흔드는 동안 + 2.2초 위험 타이머 정지 */
   function applyShakePulse(i) {
     // Matter 0.19: Δv = force / mass × deltaTime²  (deltaTime = 16.67ms → 277.8)
     var IMP = 277.8;
     var phase = i < 3 ? 1 : 2;
-    var cx = (geo.x0 + geo.x1) / 2;
+    var sign = (i % 2 === 0 ? 1 : -1) * shakeDir;     // shakeDir → 좌↔우 교대 (좌→우→좌→우→좌)
     for (var k = 0; k < cats.length; k++) {
       var c = cats[k];
       if (c.consumed) continue;
       var b = c.body;
-      var sign = (i % 2 === 0 ? -1 : 1) * shakeSide;
-      var small = c.level >= 1 && c.level <= 4;       // 작은 모찌 — 가볍게 위로 떠서 틈으로
-      var big = c.level >= 9;                         // 대왕 모찌 — 바닥에 묵직하게
-      var heavy = big ? 0.6 : 1;
+      if (b.isStatic) continue;
+      var small = c.level >= 1 && c.level <= 4;       // 작은 모찌 — 가볍게 더 경쾌하게
+      var big = c.level >= 9;                         // 대왕 모찌 — 묵직하게
+      var heavy = big ? 0.55 : (small ? 1.12 : 1);
       // vertical headroom: never let an impulse lift a cat past the danger line
       var ceilTop = geo.dangerY + 12 * geo.base;
       var room = (b.position.y - c.vr) - ceilTop;
       var upFactor = room > 0 ? clamp(room / (c.vr * 1.6 + 26 * geo.base), 0, 1) : 0;
       var dvx, dvy;
       if (phase === 1) {
-        // 1차 — 강한 좌우 교차 + 수직 임펄스 (좌우 ±3.8~6.4 · 위 4.4~8.2 ≈ 기존의 1.75배)
-        dvx = sign * rand(3.8, 6.4) * heavy;
-        dvy = -upFactor * rand(4.4, 8.2) * (big ? 0.55 : (small ? 1.15 : 1));
+        // 1차 — 옆으로 쫙! 좌우 X축 임펄스가 주력 (6.2~9.4 px/step · 세로 들썩임은 0.6~1.6)
+        dvx = sign * rand(SHAKE_HVX[0], SHAKE_HVX[1]) * heavy;
+        dvy = -upFactor * rand(SHAKE_HVY[0], SHAKE_HVY[1]) * (big ? 0.4 : (small ? 1.3 : 1));
       } else {
-        // 2차 — 뒤섞기: 작은 모찌는 위로 살짝 + 안쪽/반대쪽으로, 큰 모찌는 거의 제자리, 중간 모찌는 옆으로 굴려
-        var toCenter = b.position.x < cx ? 1 : -1;
-        var dir = (i === 3 ? sign : (Math.random() < 0.5 ? toCenter : -toCenter));
-        dvx = dir * rand(2.6, 4.6) * (small ? 1.3 : (big ? 0.35 : 0.9));
-        dvy = -upFactor * rand(2.2, 4.4) * (big ? 0.35 : (small ? 1.5 : 0.8));
+        // 2차 — 마무리 스웨이: 같은 좌우 박자에 ±12% 흩뿌림을 섞어 벽에 뭉친 모찌 사이로 작은 모찌가 파고들게
+        dvx = sign * rand(SHAKE_HVX2[0], SHAKE_HVX2[1]) * heavy * rand(0.88, 1.12);
+        dvy = -upFactor * rand(SHAKE_HVY2[0], SHAKE_HVY2[1]) * (big ? 0.3 : (small ? 1.25 : 0.9));
       }
       M.Body.applyForce(b, b.position, { x: dvx * b.mass / IMP, y: dvy * b.mass / IMP });
       // 더 큰 랜덤 각속도 — 모찌가 데굴데굴 굴러서 자리를 확 바꾼다
       var spin = rand(-0.25, 0.25) * (big ? 0.45 : (small ? 1.35 : 1));
       M.Body.setAngularVelocity(b, clamp(b.angularVelocity + spin, -0.5, 0.5));
       c.sq.v += 1.6;
-      // 안전 클램프 — 속도 상한 + 유리통 안으로 위치 고정 (밖으로 탈출 금지)
+      // 안전 클램프 — 속도 상한 + 유리통 밖으로 파고든 모찌는 벽 안쪽으로 복원(containShakeCat)
       var v = b.velocity;
       var sp = Math.sqrt(v.x * v.x + v.y * v.y);
       var maxSp = 14;
-      if (sp > maxSp) M.Body.setVelocity(b, { x: v.x * maxSp / sp, y: v.y * maxSp / sp });
-      var px = clamp(b.position.x, geo.x0 + c.pr + 1, geo.x1 - c.pr - 1);
-      var minY = geo.y0 + c.pr + 1, maxY = geo.y1 - c.pr - 1;
-      var py = b.position.y;
-      if (py < minY) { py = minY; if (b.velocity.y < 0) M.Body.setVelocity(b, { x: b.velocity.x, y: 0 }); }
-      if (py > maxY) { py = maxY; if (b.velocity.y > 0) M.Body.setVelocity(b, { x: b.velocity.x, y: 0 }); }
-      if (px !== b.position.x || py !== b.position.y) M.Body.setPosition(b, { x: px, y: py });
+      if (sp > maxSp) {
+        M.Body.setVelocity(b, { x: v.x * maxSp / sp, y: v.y * maxSp / sp });
+      }
+      containShakeCat(c);
+    }
+    shakeDiag.pulses.push(sign > 0 ? 'R' : 'L');
+  }
+
+  /* 🐾 흔들기 중 안전망 — 모찌가 유리통 밖으로 못 나가게 복원(위치 클램프 + 벽 반대 방향으로 부드러운 반사).
+     1.5px 안쪽의 미세한 접촉 겹침(정상)은 건드리지 않고, 그보다 깊이 파고들 때만 되돌린다.
+     좌우 임펄스가 세게 들어와도 상자 이탈 0 · 위험선 위로 튀어오름 0. */
+  var SHAKE_PEN_TOL = 1.5;
+  function containShakeCat(c) {
+    var b = c.body;
+    if (c.consumed || b.isStatic) return;
+    var px = b.position.x, py = b.position.y;
+    var vx = b.velocity.x, vy = b.velocity.y;
+    var changed = false;
+    // 벽 바로 앞까지 밀려서 벽을 향해 너무 빨리(4px/step 이상) 달려들면 속도를 제한 — 깊은 겹침·터널링 방지
+    if (px <= geo.x0 + c.pr + 2 && vx < -4) { vx = -4; changed = true; }
+    if (px >= geo.x1 - c.pr - 2 && vx > 4) { vx = 4; changed = true; }
+    var nx = clamp(px, geo.x0 + c.pr - SHAKE_PEN_TOL, geo.x1 - c.pr + SHAKE_PEN_TOL);
+    var ny = clamp(py, geo.y0 + c.pr - SHAKE_PEN_TOL, geo.y1 - c.pr + SHAKE_PEN_TOL);
+    if (nx !== px || ny !== py) {
+      // 벽면에 딱 닿는 자리로 되돌리고, 진짜 침범량을 기록
+      var tgtX = clamp(px, geo.x0 + c.pr, geo.x1 - c.pr);
+      var tgtY = clamp(py, geo.y0 + c.pr, geo.y1 - c.pr);
+      var penX = Math.abs(tgtX - px), penY = Math.abs(tgtY - py);
+      var pen = Math.max(penX, penY);
+      shakeDiag.escapes++;
+      if (pen > shakeDiag.maxPen) shakeDiag.maxPen = +pen.toFixed(1);
+      if (penX > shakeDiag.maxPenX) shakeDiag.maxPenX = +penX.toFixed(1);
+      if (penY > shakeDiag.maxPenY) shakeDiag.maxPenY = +penY.toFixed(1);
+      M.Body.setPosition(b, { x: tgtX, y: tgtY });
+      if (tgtX !== px) vx = (tgtX > px ? 1 : -1) * Math.abs(vx) * 0.35;    // 벽 반대로 부드럽게 되튕김
+      if (tgtY !== py) vy = (tgtY > py ? 1 : -1) * Math.abs(vy) * 0.35;
+      changed = true;
+    }
+    if (changed) M.Body.setVelocity(b, { x: vx, y: vy });
+  }
+
+  function containCatsDuringShake() {
+    if (!geo || shakeAnimT <= 0) return;
+    for (var k = 0; k < cats.length; k++) {
+      var c = cats[k];
+      if (c.consumed) continue;
+      containShakeCat(c);
+      // 진단 — 물리 스텝 직후의 실제 속도 (이번 흔들기에서 가장 센 좌우/세로 속도)
+      var b = c.body;
+      var axv = Math.abs(b.velocity.x), ayv = Math.abs(b.velocity.y);
+      if (axv > shakeDiag.maxVX) shakeDiag.maxVX = axv;
+      if (ayv > shakeDiag.maxVY) shakeDiag.maxVY = ayv;
+      if (-b.velocity.y > shakeDiag.maxVYUp) shakeDiag.maxVYUp = -b.velocity.y;      // 위로 튀는 속도
+      if (b.velocity.y > shakeDiag.maxVYDown) shakeDiag.maxVYDown = b.velocity.y;   // 아래로 떨어지는 속도
+      var spd = Math.sqrt(b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y);
+      if (spd > shakeDiag.maxSpeed) shakeDiag.maxSpeed = spd;
     }
   }
 
   function shakeOffset() {
     if (shakeAnimT <= 0 || !geo) return { dx: 0, dy: 0, e: 1, env: 0 };
     var e = clamp(1 - shakeAnimT / shakeDurCur, 0, 1);
-    var env = Math.sin(Math.min(1, e) * Math.PI);
-    var ph = Math.sin(e * Math.PI * 2 * 5);
-    return { dx: -shakeSide * ph * 13 * geo.base * env, dy: -Math.abs(ph) * 2.5 * geo.base * env, e: e, env: env };
+    var env = Math.pow(Math.sin(Math.min(1, e) * Math.PI), 0.8);
+    // 펄스 박자(0.05·0.23·0.41·0.59·0.77초)와 같은 박자 — 펄스가 떨어지는 순간 유리통이 그 방향 극점에 온다 (좌↔우)
+    var t = e * shakeDurCur;
+    var ph = Math.sin(Math.PI / 2 + (t - SHAKE_PULSE_TIMES[0]) * (Math.PI / (SHAKE_PULSE_TIMES[1] - SHAKE_PULSE_TIMES[0])));
+    return { dx: shakeDir * ph * SHAKE_SWAY_AMP * geo.base * env, dy: -Math.abs(ph) * SHAKE_SWAY_LIFT * geo.base * env, e: e, env: env, ph: ph };
   }
 
   function drawShakePaw(so) {
@@ -2509,7 +2602,7 @@
     if (state !== 'playing') return;
     state = 'gameover';
     dangerTimer = 0; dangerActive = false;
-    clearQueue = []; stageClearLock = false; shakeAnimT = 0;
+    clearQueue = []; stageClearLock = false; shakeAnimT = 0; stopBoardShakeX();
     dragging = false; pointerId = null;
     combo = 0; comboTimer = 0;
     hitstopUntil = 0; comboGlow = 0;
@@ -3645,6 +3738,7 @@
 
   function stepPhysics(dt) {
     M.Engine.update(engine, dt * 1000);
+    containCatsDuringShake();            // 🐾 흔들기 중에는 매 스텝 유리통 밖으로 못 나가게 복원
     dampCatRotation(dt);
     if (state === 'playing') {
       // 스테이지 클리어 팡! 연출 중에는 합체를 잠깐 멈춰 통을 깔끔하게 비운다
@@ -3704,6 +3798,7 @@
           applyShakePulse(shakePulses);
           shakePulses++;
         }
+        if (shakeAnimT === 0) stopBoardShakeX();     // CSS 보드 좌우 스웨이 클래스 정리
       }
 
       // 스테이지 돌파 팡! 연쇄 팝
@@ -5354,9 +5449,12 @@
           shakesLeft: shakesLeft, shakesTotal: shakesTotal, shakeCooldown: +shakeCooldown.toFixed(2), shakeAnimT: +shakeAnimT.toFixed(2), adBusy: adBusy, adsPaused: adsPaused,
           shakeDangerFree: +Math.max(0, shakeDangerFreeUntil - time).toFixed(2),
           shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
+          shakeDir: shakeDir, shakeDirName: shakeDir > 0 ? 'right' : 'left', shakeSide: shakeSide,
+          shakeDiag: { dir: shakeDiag.dir, pulses: shakeDiag.pulses.slice(), maxVX: +shakeDiag.maxVX.toFixed(2), maxVY: +shakeDiag.maxVY.toFixed(2), maxVYUp: +shakeDiag.maxVYUp.toFixed(2), maxVYDown: +shakeDiag.maxVYDown.toFixed(2), maxSpeed: +shakeDiag.maxSpeed.toFixed(2), escapes: shakeDiag.escapes, maxPen: shakeDiag.maxPen, maxPenX: shakeDiag.maxPenX, maxPenY: shakeDiag.maxPenY },
+          boardShakeCls: !!(els.stage && els.stage.classList.contains('shake-x')),
           motion: {
             supported: typeof window.DeviceMotionEvent !== 'undefined', permission: motionPermission, asked: motionAsked,
-            events: motionEvents, lastDelta: motionLastDelta, locked: time < motionReadyAt, readyIn: Math.max(0, +(motionReadyAt - time).toFixed(2)),
+            events: motionEvents, lastDelta: motionLastDelta, lastDx: +motionLastDx.toFixed(1), dir: motionDir, locked: time < motionReadyAt, readyIn: Math.max(0, +(motionReadyAt - time).toFixed(2)),
             threshold: DEVICE_SHAKE_THRESHOLD, cooldown: DEVICE_SHAKE_COOLDOWN
           },
           stageName: stageName(activeStage()),

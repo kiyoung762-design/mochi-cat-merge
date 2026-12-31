@@ -355,6 +355,20 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
   flex: 1 1 auto;
   min-height: 0;
 }
+/* 🐾 흔들기 — 보드(유리통) 좌우 스웨이: translateX만 사용(세로 이동 없음) · 펄스 박자(0.05·0.23·0.41·0.59·0.77초 / 1.05초)와 같은 극점 */
+.stage.shake-x {
+  animation: jarShakeX var(--shake-dur, 1.05s) linear both;
+  will-change: transform;
+}
+@keyframes jarShakeX {
+  0%    { transform: translateX(0); animation-timing-function: ease-in-out; }
+  4.8%  { transform: translateX(var(--shake-x, 5px)); animation-timing-function: ease-in-out; }
+  21.9% { transform: translateX(calc(var(--shake-x, 5px) * -1)); animation-timing-function: ease-in-out; }
+  39%   { transform: translateX(var(--shake-x, 5px)); animation-timing-function: ease-in-out; }
+  56.2% { transform: translateX(calc(var(--shake-x, 5px) * -1)); animation-timing-function: ease-in-out; }
+  73.3% { transform: translateX(var(--shake-x, 5px)); animation-timing-function: ease-out; }
+  100%  { transform: translateX(0); }
+}
 #game {
   position: absolute;
   inset: 0;
@@ -1145,7 +1159,7 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn-start, .hint.show, .record-badge, .cover-art, .stage-badge.pop, .ad-cat, .ad-paw,
+  .btn-start, .hint.show, .record-badge, .cover-art, .stage-badge.pop, .ad-cat, .ad-paw, .stage.shake-x,
   .combo-banner.show, .combo-banner.show span, .stage-aura.show, .stage-ribbon.show { animation: none !important; }
   .combo-banner.show { opacity: .95; }
   .stage-ribbon.show { opacity: .9; transform: rotate(-5deg); }
