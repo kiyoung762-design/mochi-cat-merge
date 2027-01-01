@@ -27,15 +27,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20270102b">
+  <link rel="stylesheet" href="styles.css?v=20270102c">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20270102b" defer></script>
-  <script src="js/audio.js?v=20270102b" defer></script>
-  <script src="js/match.js?v=20270102b" defer></script>
-  <script src="js/whack.js?v=20270102b" defer></script>
-  <script src="js/themes.js?v=20270102b" defer></script>
-  <script src="js/ads.js?v=20270102b" defer></script>
-  <script src="js/game.js?v=20270102b" defer></script>
+  <script src="js/i18n.js?v=20270102c" defer></script>
+  <script src="js/audio.js?v=20270102c" defer></script>
+  <script src="js/match.js?v=20270102c" defer></script>
+  <script src="js/whack.js?v=20270102c" defer></script>
+  <script src="js/themes.js?v=20270102c" defer></script>
+  <script src="js/ads.js?v=20270102c" defer></script>
+  <script src="js/game.js?v=20270102c" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -282,6 +282,26 @@
           <a class="update-go" id="updateGoBtn" href="https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge" rel="noopener" data-i18n="updateGo">구글 플레이에서 업데이트</a>
           <button type="button" class="update-close" id="updateCloseBtn" data-i18n="updateClose">닫기</button>
         </div>
+      </div>
+    </div>
+
+    <!-- ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 모달 (2027-01-02c · 본게임 첫 판/첫 스테이지 클리어 · 미니게임 첫 클리어 뒤 1회만) -->
+    <div class="overlay modal-overlay review-overlay" id="reviewModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+      <div class="review-card" id="reviewCard">
+        <button type="button" class="review-close" id="reviewCloseBtn" aria-label="닫기">✕</button>
+        <div class="review-art" aria-hidden="true">
+          <span class="review-halo"></span>
+          <span class="review-spark sp1">✦</span>
+          <span class="review-spark sp2">✧</span>
+          <span class="review-spark sp3">★</span>
+          <img id="reviewImg" src="assets/cat-11.png" alt="" draggable="false">
+          <span class="review-star-badge">⭐</span>
+        </div>
+        <div class="review-stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div>
+        <h2 class="review-title" id="reviewTitle" data-i18n="reviewTitle">모찌와 함께한 첫 게임, 어떠셨나요?</h2>
+        <p class="review-body" id="reviewBody" data-i18n="reviewBody">재밌게 즐기셨다면 짧은 별점 리뷰가 큰 힘이 돼요!</p>
+        <a class="review-go" id="reviewGoBtn" href="https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge" target="_blank" rel="noopener" data-i18n="reviewGo">⭐ 별점·리뷰 남기러 가기</a>
+        <button type="button" class="review-later" id="reviewLaterBtn" data-i18n="reviewLater">나중에</button>
       </div>
     </div>
 

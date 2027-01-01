@@ -178,6 +178,8 @@
     if (els.mainBtn) els.mainBtn.addEventListener('click', function () { close(); });
     window.addEventListener('keydown', function (e) {
       if (!opened) return;
+      var rv = document.getElementById('reviewModal');
+      if (rv && rv.classList.contains('show')) { if (e.key === 'Escape') e.preventDefault(); return; }   // ⭐ 리뷰 팝업이 위에 떠 있으면 Esc는 팝업이 먹는다
       if (e.key === 'Escape') { e.preventDefault(); close(); }
     });
     window.addEventListener('resize', function () {
@@ -551,6 +553,8 @@
     sfx('whackEnd');
     haptic([20, 40, 20, 40, 80]);
     updateHud(false);
+    // ⭐ 첫 클리어 후 별점·리뷰 팝업 후보 (game.js 가 점수·10초 이상일 때만 1회 노출)
+    try { window.dispatchEvent(new CustomEvent('mochi:round', { detail: { game: 'whack', score: res.score, durationMs: res.durationMs, stars: res.stars, diff: res.diff } })); } catch (e) {}
   }
 
   function renderResult(res, isNew) {

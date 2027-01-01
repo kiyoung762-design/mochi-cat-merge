@@ -39,6 +39,12 @@
   var LS_TOP5 = 'mochi.top5';
   var LS_DAILY = 'mochi.daily';
   var LS_UPD_SKIP = 'mochi.updSkip';         // ⬆️ 자동 업데이트 안내 '나중에' — 같은 버전 하루 1회만 다시 노출
+  var LS_REVIEW = 'mochi.reviewDone';        // ⭐ 리뷰 팝업 — 'done'(영구 완료) | 'later|<untilMs>|<playsBase>'
+  var REVIEW_STORE_URL = 'https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge';
+  var REVIEW_MIN_PLAY_SEC = 10;              // 플레이 10초 미만의 어이없는 종료 제외
+  var REVIEW_MIN_SCORE = 30;                 // 아무것도 못 합친 점수 미달 판 제외
+  var REVIEW_LATER_MS = 3 * 86400000;        // [나중에] → 3일 뒤 다시 가능
+  var REVIEW_LATER_PLAYS = 5;                // 또는 5판 뒤 다시 가능
   var LS_TOTALS = 'mochi.totals';
   var STAGE_COUNT = 20;                    // STAGE 1 ~ STAGE 20
   var STAGE_BASE_TARGET = 10000;
@@ -419,6 +425,13 @@
   var toastTimerId = 0, shareFlashTimer = 0;
   var clearCardShown = false, clearCardTimer = 0, clearCardHideTimer = 0, clearCardTheme = '', clearCardInfo = null;
   var albumOpen = false, albumViewTheme = '';
+  /* ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 상태 (2027-01-02c) */
+  var reviewOpen = false;
+  var reviewShownOnce = false;       // 이번 세션에서 이미 노출 — 중복 0
+  var reviewTimer = 0;               // 결과 화면 위 노출 예약 (setTimeout)
+  var reviewAtTime = 0;              // 스테이지 클리어 뒤 게임 시간 기준 예약
+  var reviewSource = '';
+  var runStartTime = 0;              // 이번 판 시작 게임 시각 — 플레이 시간 계산
 
   /* ============================================================
      I18N
@@ -1287,7 +1300,7 @@
     modalOpenId = null;
     refreshShakeUI();
   }
-  function uiPaused() { return modalOpenId != null || matchOpen || updateOpen || miniOpen; }
+  function uiPaused() { return modalOpenId != null || matchOpen || updateOpen || miniOpen || reviewOpen; }
 
   /* ============================================================
      🎮 미니게임 선택 팝업 모달 (2027-01-02b)
@@ -1409,6 +1422,7 @@
     refreshShakeUI();
     refreshMiniModal();
     refreshMiniBtn();
+    refreshReviewTexts();
     if (updateOpen) refreshUpdateGuideTexts();
     refreshMuteBtn();
     refreshBgmBtn();
@@ -1837,6 +1851,7 @@
     resetDex();
     dangerTimer = 0; dangerActive = false;
     shakeTime = 0;
+    runStartTime = time; reviewAtTime = 0;      // ⭐ 리뷰 팝업: 이번 판 플레이 시간 기준 + 이전 예약 정리
     cooldown = 0.12;
     dragging = false; pointerId = null;
     setAnimalTheme(animalThemeForStage(activeStage()), { silent: true, keepDiscovered: true });
@@ -2354,6 +2369,7 @@
     refreshShakeUI();
     var lastAt = clearQueue.length ? (0.14 + (clearQueue.length - 1) * 0.06) : 0.2;
     stageClearTimer = time + Math.max(1.15, lastAt + 0.9);
+    scheduleReviewAfterStageClear(score, time - runStartTime);   // ⭐ 첫 스테이지 목표 클리어 → 클리어 카드 뒤 리뷰 팝업 (1회만)
   }
 
   function syncStage() {
@@ -2503,11 +2519,129 @@
       var now = (window.performance && performance.now) ? performance.now() : Date.now();
       var delay = Math.max(0, 600 - (now - bootAtMs));                 // 진입 직후 0.6초 뒤
       setTimeout(function () {
-        if (updateOpen || matchOpen || miniOpen) return;
+        if (updateOpen || matchOpen || miniOpen || reviewOpen) return;
         if (modalOpenId) closeModal();
         openUpdatePrompt(info);
       }, delay);
     });
+  }
+
+  /* ============================================================
+     ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 (2027-01-02c · "첫게임 마스터하고 리뷰 달아주기")
+     · 트리거: 첫 판 게임오버 / 첫 스테이지 목표 클리어 / 미니게임(짝맞추기·뿅망치) 첫 클리어
+       — 플레이 10초 미만·점수 미달의 어이없는 종료는 제외, 평생 1회만
+     · localStorage.mochi.reviewDone
+         'done'                        → [⭐ 별점·리뷰 남기러 가기] 탭 → 영구 완료(다시 안 띄움)
+         'later|<untilMs>|<playsBase>' → [나중에] → 3일 뒤 또는 5판 뒤에만 다시 안내
+     · [⭐ 별점·리뷰 남기러 가기] → Play 스토어 리뷰 페이지 새 창(target=_blank rel=noopener)
+     · 웹·앱(MochiAndroid/) 공통 동작
+     ============================================================ */
+  function reviewStateRaw() { return lsGet(LS_REVIEW, ''); }
+  function reviewIsDone() { return reviewStateRaw() === 'done'; }
+  function parseReviewLater() {
+    var v = reviewStateRaw();
+    if (v.indexOf('later|') !== 0) return null;
+    var p = v.split('|');
+    var until = parseInt(p[1], 10) || 0, base = parseInt(p[2], 10) || 0;
+    if (!until) return null;
+    return { until: until, playsBase: base };
+  }
+  function reviewLaterActive() {
+    var l = parseReviewLater();
+    if (!l) return false;
+    if (Date.now() >= l.until) return false;                                   // 3일 지나면 다시 가능
+    if ((totals.plays || 0) - l.playsBase >= REVIEW_LATER_PLAYS) return false;  // 5판 뒤 다시 가능
+    return true;
+  }
+  function reviewEligible() { return !reviewIsDone() && !reviewLaterActive(); }
+  function reviewQualifies(scoreVal, seconds) {
+    return (+scoreVal || 0) >= REVIEW_MIN_SCORE && (+seconds || 0) >= REVIEW_MIN_PLAY_SEC;
+  }
+  function refreshReviewTexts() {
+    if (!els.reviewModal) return;
+    if (els.reviewGoBtn) {
+      els.reviewGoBtn.setAttribute('href', REVIEW_STORE_URL);
+      els.reviewGoBtn.setAttribute('target', '_blank');
+      els.reviewGoBtn.setAttribute('rel', 'noopener');
+    }
+    if (els.reviewCloseBtn) els.reviewCloseBtn.setAttribute('aria-label', tr('close'));
+    if (els.reviewCard) els.reviewCard.setAttribute('data-source', reviewSource || '');
+  }
+  function openReviewPrompt(source, force) {
+    if (!els.reviewModal) return false;
+    if (reviewOpen) return false;
+    if (!force) {
+      if (reviewShownOnce) return false;
+      if (!reviewEligible()) return false;
+    }
+    if (updateOpen) closeUpdateGuide();
+    if (modalOpenId) closeModal();
+    if (miniOpen) closeMiniModal();
+    if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
+    reviewSource = source || 'gameover';
+    reviewShownOnce = true;
+    reviewOpen = true;
+    refreshReviewTexts();
+    els.reviewModal.classList.add('show');
+    els.reviewModal.setAttribute('aria-hidden', 'false');
+    refreshShakeUI();
+    return true;
+  }
+  function closeReviewPrompt() {
+    if (!reviewOpen) return false;
+    reviewOpen = false;
+    if (els.reviewModal) {
+      els.reviewModal.classList.remove('show');
+      els.reviewModal.setAttribute('aria-hidden', 'true');
+    }
+    refreshShakeUI();
+    return true;
+  }
+  function onReviewGo() { lsSet(LS_REVIEW, 'done'); closeReviewPrompt(); }           // 영구 완료
+  function onReviewLater() { lsSet(LS_REVIEW, 'later|' + (Date.now() + REVIEW_LATER_MS) + '|' + (totals.plays || 0)); closeReviewPrompt(); }
+  /* 본게임 첫 판 게임오버 — 결과 모달이 뜬 뒤 0.9초 후 그 위에 리뷰 팝업 */
+  function maybeReviewAfterGame(scoreVal, seconds) {
+    if (!reviewQualifies(scoreVal, seconds)) return false;
+    if (reviewShownOnce || !reviewEligible()) return false;
+    if (reviewTimer) clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(function () {
+      reviewTimer = 0;
+      if (state !== 'gameover') return;          // 그 사이 [다시 하기]·[홈으로]로 떠났으면 스킵
+      if (updateOpen || reviewOpen) return;
+      openReviewPrompt('gameover');
+    }, 900);
+    return true;
+  }
+  /* 첫 스테이지 목표 클리어 — 클리어 일러스트 카드(2.2초)가 닫힌 뒤 게임 시간 기준으로 예약 */
+  function scheduleReviewAfterStageClear(scoreVal, seconds) {
+    if (!reviewQualifies(scoreVal, seconds)) return false;
+    if (reviewShownOnce || !reviewEligible()) return false;
+    if (reviewAtTime > time) return false;
+    reviewAtTime = time + (CLEAR_CARD_AUTO_MS / 1000) + 0.55;
+    return true;
+  }
+  /* 미니게임 클리어(짝맞추기·뿅망치) — mochi:round 이벤트 → 결과 카드 위에 0.9초 후 리뷰 팝업 */
+  function maybeReviewAfterMini(detail) {
+    if (!detail || !detail.game) return false;
+    if (!reviewQualifies(detail.score, (+detail.durationMs || 0) / 1000)) return false;
+    if (reviewShownOnce || !reviewEligible()) return false;
+    if (reviewTimer) clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(function () {
+      reviewTimer = 0;
+      if (!matchOpen) return;                    // 그 사이 미니게임을 닫았으면 스킵
+      if (updateOpen || reviewOpen) return;
+      openReviewPrompt('mini-' + detail.game);
+    }, 900);
+    return true;
+  }
+  function onMiniRound(e) { maybeReviewAfterMini(e && e.detail); }
+  /* ?review=1 디버그 옵션 — 저장 상태와 무관하게 리뷰 팝업 미리보기 (검증용) */
+  function checkReviewDebugOption() {
+    try {
+      if (/[?&]review=1(&|$)/.test(location.search || '')) {
+        setTimeout(function () { openReviewPrompt('debug', true); }, 350);
+      }
+    } catch (e) {}
   }
 
   function performShake(dir) {
@@ -3106,6 +3240,8 @@
     var isRecord = finishRun();
     resultTitleKey = titleKey || 'gameover';
     showResultModal(isRecord);
+    reviewAtTime = 0;
+    maybeReviewAfterGame(score, time - runStartTime);      // ⭐ 첫 판 게임오버 → 별점·리뷰 팝업 (1회만)
     if (Snd) Snd.gameover();
     if (Snd) Snd.bgmGameOver();
     mainBgmFeverOn = false;
@@ -4301,6 +4437,10 @@
     if (adsPaused) return;               // 보상형 광고 시청 중에는 게임 시간·물리 정지
     if (uiPaused()) return;              // 도감/오늘의 도전 모달을 열면 게임 일시정지
     time += dt;
+    if (reviewAtTime && time >= reviewAtTime) {        // ⭐ 스테이지 클리어 뒤 예약된 리뷰 팝업
+      reviewAtTime = 0;
+      if (state === 'playing' && !updateOpen && !reviewOpen) openReviewPrompt('stage');
+    }
 
     if (state === 'playing') {
       // ⏱ 2분 타임어택 — 120초 카운트다운, 0이 되면 타임 업 결과 카드
@@ -5493,6 +5633,10 @@
   }
 
   function onKeyDown(e) {
+    if (reviewOpen) {                  // ⭐ 리뷰 팝업이 맨 위 — Esc로만 닫기 (나중에 처리)
+      if (e.key === 'Escape') { onReviewLater(); e.preventDefault(); }
+      return;
+    }
     if (matchOpen) return;             // 🃏 짝맞추기 화면에서는 본판 키 조작 차단 (Esc 닫기는 match.js가 처리)
     if (miniOpen) {                    // 🎮 미니게임 선택 팝업 모달 — Esc로 닫으면 그 자리에서 재개
       if (e.key === 'Escape') { closeMiniModal(); e.preventDefault(); }
@@ -5620,6 +5764,15 @@
     els.updateBody = document.getElementById('updateBody');
     els.updateGoBtn = document.getElementById('updateGoBtn');
     els.updateCloseBtn = document.getElementById('updateCloseBtn');
+    // ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 (2027-01-02c)
+    els.reviewModal = document.getElementById('reviewModal');
+    els.reviewCard = document.getElementById('reviewCard');
+    els.reviewTitle = document.getElementById('reviewTitle');
+    els.reviewBody = document.getElementById('reviewBody');
+    els.reviewGoBtn = document.getElementById('reviewGoBtn');
+    els.reviewLaterBtn = document.getElementById('reviewLaterBtn');
+    els.reviewCloseBtn = document.getElementById('reviewCloseBtn');
+    els.reviewImg = document.getElementById('reviewImg');
     els.goTitle = document.getElementById('goTitle');
     els.goCombo = document.getElementById('goCombo');
     els.goMaxLv = document.getElementById('goMaxLv');
@@ -5780,6 +5933,12 @@
     if (els.updateModal) els.updateModal.addEventListener('click', function (e) { if (e.target === els.updateModal) closeUpdateGuide(); });
     if (els.updateCloseBtn) els.updateCloseBtn.addEventListener('click', function (e) { e.stopPropagation(); closeUpdateGuide(); });
     if (els.updateGoBtn) els.updateGoBtn.addEventListener('click', function () { closeUpdateGuide(); });
+    // ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 (2027-01-02c)
+    window.addEventListener('mochi:round', onMiniRound);          // 미니게임 클리어(짝맞추기·뿅망치) → 리뷰 팝업 후보
+    if (els.reviewModal) els.reviewModal.addEventListener('click', function (e) { if (e.target === els.reviewModal) onReviewLater(); });
+    if (els.reviewCloseBtn) els.reviewCloseBtn.addEventListener('click', function (e) { e.stopPropagation(); onReviewLater(); });
+    if (els.reviewLaterBtn) els.reviewLaterBtn.addEventListener('click', function (e) { e.stopPropagation(); onReviewLater(); });
+    if (els.reviewGoBtn) els.reviewGoBtn.addEventListener('click', function () { onReviewGo(); });
     if (els.stageAura) els.stageAura.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.stageRibbon) els.stageRibbon.addEventListener('animationend', function () { this.classList.remove('show'); });
     // 🎨 STAGE CLEAR 일러스트 카드 — 탭하면 다음 스테이지로 슝~ / 🖼️ 클리어 앨범 크게 보기
@@ -6058,6 +6217,16 @@
           updateShown: !!(els.updateModal && els.updateModal.classList.contains('show')),
           updateTitleText: els.updateTitle ? els.updateTitle.textContent : '', updateBodyText: els.updateBody ? els.updateBody.textContent : '',
           updateGoText: els.updateGoBtn ? els.updateGoBtn.textContent : '', updateGoHref: els.updateGoBtn ? (els.updateGoBtn.getAttribute('href') || '') : '', updateCloseText: els.updateCloseBtn ? els.updateCloseBtn.textContent : '',
+          reviewOpen: reviewOpen, reviewShown: !!(els.reviewModal && els.reviewModal.classList.contains('show')),
+          reviewAriaHidden: els.reviewModal ? els.reviewModal.getAttribute('aria-hidden') : '',
+          reviewState: reviewStateRaw(), reviewDone: reviewIsDone(), reviewLaterActive: reviewLaterActive(), reviewEligible: reviewEligible(),
+          reviewSource: reviewSource, reviewShownOnce: reviewShownOnce, reviewTimerPending: !!reviewTimer, reviewAtTime: +reviewAtTime.toFixed(2),
+          runSeconds: +Math.max(0, time - runStartTime).toFixed(2),
+          reviewTitleText: els.reviewTitle ? els.reviewTitle.textContent : '', reviewBodyText: els.reviewBody ? els.reviewBody.textContent : '',
+          reviewGoText: els.reviewGoBtn ? els.reviewGoBtn.textContent : '', reviewGoHref: els.reviewGoBtn ? (els.reviewGoBtn.getAttribute('href') || '') : '',
+          reviewGoTarget: els.reviewGoBtn ? (els.reviewGoBtn.getAttribute('target') || '') : '', reviewGoRel: els.reviewGoBtn ? (els.reviewGoBtn.getAttribute('rel') || '') : '',
+          reviewLaterText: els.reviewLaterBtn ? els.reviewLaterBtn.textContent : '',
+          reviewCloseAria: els.reviewCloseBtn ? (els.reviewCloseBtn.getAttribute('aria-label') || '') : '',
           toastClass: els.dopaToast ? els.dopaToast.className : '', toastOpacity: els.dopaToast ? getComputedStyle(els.dopaToast).opacity : '',
           toastRect: els.dopaToast ? (function () { var r = els.dopaToast.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })() : null,
           shakeDir: shakeDir, shakeDirName: shakeDir > 0 ? 'right' : 'left', shakeSide: shakeSide,
@@ -6227,11 +6396,16 @@
       clearAlbum: function () { return clearAlbum.slice(); },
       openAlbum: function (themeId) { return openAlbumView(themeId || clearAlbum[0] || 'cat'); },
       closeAlbum: function () { closeAlbumView(); return albumOpen; },
+      // ⭐ 리뷰 팝업 검증 훅 (2027-01-02c)
+      reviewPrompt: function (source) { return openReviewPrompt(typeof source === 'string' ? source : 'debug', true); },
+      reviewClose: function () { return closeReviewPrompt(); },
+      reviewReset: function () { lsSet(LS_REVIEW, ''); reviewShownOnce = false; if (reviewTimer) { clearTimeout(reviewTimer); reviewTimer = 0; } reviewAtTime = 0; return true; },
       geo: function () { return geo; }
     };
 
     requestAnimationFrame(frame);
     checkAutoUpdatePrompt();               // 📲 앱 진입 시 version.json 기반 자동 업데이트 안내 (앱 환경에서만)
+    checkReviewDebugOption();              // ⭐ ?review=1 디버그 미리보기 (검증용)
   }
 
   if (document.readyState === 'loading') {

@@ -2373,3 +2373,120 @@ html[lang="en"] .mini-sub, html[lang="ja"] .mini-sub { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .mini-card, .mini-option { transition: none !important; }
 }
+
+/* ============================================================
+   ⭐ 첫 게임 완료 후 별점·리뷰 남기기 팝업 모달 (2027-01-02c)
+   모찌 크림 · 골드 · 핑크 톤 · 결과/미니게임/스테이지 클리어 위(z-index 64)
+   ============================================================ */
+.review-overlay { z-index: 64; padding: 18px; }
+.review-card {
+  position: relative;
+  width: 100%; max-width: 340px; box-sizing: border-box;
+  padding: 20px 20px 18px;
+  border-radius: 30px;
+  text-align: center;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(255, 190, 214, .55) 0%, rgba(255, 190, 214, 0) 38%),
+    radial-gradient(circle at 92% 94%, rgba(255, 214, 130, .5) 0%, rgba(255, 214, 130, 0) 42%),
+    linear-gradient(180deg, #fffdf6 0%, #fff2dc 48%, #ffe6ec 100%);
+  box-shadow: 0 22px 56px rgba(50, 25, 8, .5), inset 0 0 0 2px rgba(240, 200, 145, .95), inset 0 0 0 6px rgba(255, 255, 255, .55);
+  overflow: hidden;
+  transform: translateY(18px) scale(.93);
+  transition: transform .36s cubic-bezier(.2, 1.4, .4, 1);
+}
+.modal-overlay.show .review-card { transform: none; }
+.review-card::before {
+  content: ''; position: absolute; left: -30px; right: -30px; top: -70px; height: 160px; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 226, 150, .55) 0%, rgba(255, 226, 150, 0) 70%);
+}
+.review-close {
+  position: absolute; top: 10px; right: 10px; z-index: 3;
+  width: 32px; height: 32px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .78); color: #b07a48;
+  font-family: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px rgba(214, 160, 100, .45), 0 2px 5px rgba(120, 70, 20, .14);
+  -webkit-tap-highlight-color: transparent;
+}
+.review-close:active { transform: translateY(1px); }
+.review-art {
+  position: relative; width: 118px; height: 118px; margin: 0 auto 4px;
+  display: grid; place-items: center;
+}
+.review-halo {
+  position: absolute; inset: 4px; border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #fffef8 0%, #ffeccb 58%, #ffd9a6 100%);
+  box-shadow: inset 0 0 0 2.5px rgba(240, 196, 132, .95), 0 8px 18px rgba(120, 70, 20, .2);
+}
+.review-art img {
+  position: relative; z-index: 1; height: 108px; width: auto; max-width: 96px; object-fit: contain;
+  filter: drop-shadow(0 4px 6px rgba(120, 70, 20, .22));
+  transform: translateY(2px);
+}
+.review-star-badge {
+  position: absolute; z-index: 2; right: 0; bottom: 2px;
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 19px; line-height: 1;
+  background: linear-gradient(180deg, #fff6c9 0%, #ffd45e 55%, #ffb02e 100%);
+  box-shadow: 0 3px 0 #c9761a, 0 6px 12px rgba(150, 90, 10, .32), inset 0 1.5px 0 rgba(255, 255, 255, .75);
+}
+.review-spark {
+  position: absolute; z-index: 2; color: #ffb02e; font-size: 15px; line-height: 1;
+  text-shadow: 0 1px 0 #fff;
+  animation: reviewSpark 1.4s ease-in-out infinite alternate;
+}
+.review-spark.sp1 { left: -2px; top: 14px; font-size: 17px; }
+.review-spark.sp2 { right: 2px; top: 4px; color: #ff7aa8; animation-delay: .35s; }
+.review-spark.sp3 { left: 0; bottom: 10px; color: #ffcf4a; font-size: 13px; animation-delay: .65s; }
+@keyframes reviewSpark { from { opacity: .55; transform: scale(.86) rotate(-8deg); } to { opacity: 1; transform: scale(1.12) rotate(8deg); } }
+.review-stars { display: flex; justify-content: center; gap: 5px; margin: 2px 0 8px; }
+.review-stars span {
+  font-size: 21px; line-height: 1; color: #ffc233;
+  text-shadow: 0 1px 0 #b46a10, 0 0 10px rgba(255, 210, 110, .75);
+  animation: reviewStarPop .5s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.review-stars span:nth-child(2) { animation-delay: .06s; }
+.review-stars span:nth-child(3) { animation-delay: .12s; }
+.review-stars span:nth-child(4) { animation-delay: .18s; }
+.review-stars span:nth-child(5) { animation-delay: .24s; }
+@keyframes reviewStarPop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.review-title {
+  margin: 0 2px 7px; font-size: 21px; font-weight: 400; line-height: 1.28; letter-spacing: .2px;
+  color: #6b3a15; text-shadow: 0 1.5px 0 #fff;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.review-body {
+  margin: 0 4px 15px; font-size: 14px; line-height: 1.4; color: #9a5c2a;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.review-go {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; min-height: 52px; box-sizing: border-box; padding: 12px 12px 13px;
+  border-radius: 999px; text-decoration: none; cursor: pointer;
+  font-size: 17px; font-weight: 700; line-height: 1.2; letter-spacing: .1px; color: #5a2c05;
+  background: linear-gradient(180deg, #ffe27a 0%, #ffc23e 55%, #f79a1e 100%);
+  box-shadow: 0 5px 0 #c9761a, 0 10px 20px rgba(160, 90, 10, .3), inset 0 1.5px 0 rgba(255, 255, 255, .7);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: transform .1s, box-shadow .1s;
+}
+.review-go:active { transform: translateY(3px); box-shadow: 0 2px 0 #c9761a, 0 4px 10px rgba(160, 90, 10, .26), inset 0 1.5px 0 rgba(255, 255, 255, .6); }
+.review-later {
+  display: block; width: 100%; min-height: 44px; box-sizing: border-box; margin-top: 10px; padding: 10px 0 11px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  font-family: inherit; font-size: 15px; font-weight: 700; letter-spacing: .2px; color: #9a6a3e;
+  background: rgba(255, 255, 255, .72);
+  box-shadow: inset 0 0 0 1.5px rgba(214, 160, 100, .45);
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.review-later:active { transform: translateY(1px); background: rgba(255, 255, 255, .92); }
+html[lang="en"] .review-title, html[lang="ja"] .review-title { font-size: 18.5px; }
+html[lang="en"] .review-go, html[lang="ja"] .review-go { font-size: 15.5px; }
+html[lang="en"] .review-body, html[lang="ja"] .review-body { font-size: 13px; }
+@media (max-width: 345px) {
+  .review-card { padding: 16px 15px 15px; }
+  .review-title { font-size: 19px; }
+  .review-go { font-size: 15.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-card, .review-stars span, .review-spark { transition: none !important; animation: none !important; }
+}
