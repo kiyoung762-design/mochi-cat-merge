@@ -273,7 +273,6 @@
   /* ---------------- ④ 🏆 오늘의 도전 (날짜 기반 결정론 3개) ---------------- */
   var QUEST_POOL = [
     { id: 'combo5', ico: '💥', target: 1, key: 'questCombo5' },
-    { id: 'taScore', ico: '⏱', target: 3000, key: 'questTa3000' },
     { id: 'themeDogRabbit', ico: '🐶', target: 1, key: 'questThemeDogRabbit' },
     { id: 'merges', ico: '🍡', target: 20, key: 'questMerges20' },
     { id: 'specials', ico: '🌈', target: 3, key: 'questSpecial3' },
@@ -392,7 +391,7 @@
   var last = 0;
 
   /* ---------------- 2단계 도파민 state ---------------- */
-  var mode = 'classic';              // classic | ta
+  var mode = 'classic';              // 🎮 클래식 단독 고정 (타임어택 토글 제거 · ?v=20270101h)
   var taLeft = TA_DURATION, taEnding = false;
   var bestTa = 0;
   var mission = null, missionStartScore = 0, lastMissionResult = null;
@@ -591,14 +590,15 @@
   }
   function setMode(newMode, opts) {
     opts = opts || {};
-    newMode = newMode === 'ta' ? 'ta' : 'classic';
-    if (newMode === mode && !opts.force) return mode;
+    // 🎮 클래식 단독 고정 — 어떤 경로(토글·테스트 훅)로 'ta' 요청이 들어와도 항상 'classic'으로 만 동작한다
+    newMode = 'classic';
+    lsSet(LS_MODE, 'classic');
+    if (newMode === mode) { refreshDopaUI(); return mode; }
     mode = newMode;
-    lsSet(LS_MODE, mode);
     refreshDopaUI();
     if (state === 'playing' && !opts.silent) {
       startGame();
-      showToast(mode === 'ta' ? tr('modeToastTA') : tr('modeToastClassic'));
+      showToast(tr('modeToastClassic'));
       return mode;
     }
     updateHud();
@@ -612,10 +612,8 @@
     if (els.app) els.app.classList.toggle('ta-low', low);
   }
   function refreshDopaUI() {
-    var isTa = mode === 'ta';
-    if (els.app) els.app.setAttribute('data-mode', mode);
-    if (els.modeClassicBtn) { els.modeClassicBtn.classList.toggle('active', !isTa); els.modeClassicBtn.setAttribute('aria-pressed', !isTa ? 'true' : 'false'); }
-    if (els.modeTaBtn) { els.modeTaBtn.classList.toggle('active', isTa); els.modeTaBtn.setAttribute('aria-pressed', isTa ? 'true' : 'false'); }
+    if (els.app) els.app.setAttribute('data-mode', 'classic');
+    if (els.modeClassicBtn) { els.modeClassicBtn.classList.add('active'); els.modeClassicBtn.setAttribute('aria-pressed', 'true'); }
     if (els.dailyBtn) { var dl = tr('dailyTitle'); els.dailyBtn.setAttribute('title', dl); els.dailyBtn.setAttribute('aria-label', dl); }
     if (els.dailyDot) els.dailyDot.classList.toggle('on', dailyQuestLeft() > 0);
   }
@@ -1263,7 +1261,6 @@
     els.questList.innerHTML = html;
     if (els.dailyAll) els.dailyAll.hidden = !dailyAllDone();
     if (els.top5Classic) els.top5Classic.innerHTML = top5Html(top5.classic, 'classic');
-    if (els.top5Ta) els.top5Ta.innerHTML = top5Html(top5.ta, 'ta');
     if (els.dailyShareBtn) els.dailyShareBtn.textContent = tr('dailyShareBtn');
   }
   function openModal(id) {
@@ -5184,7 +5181,6 @@
     // 2단계 도파민 refs
     els.dopaBar = document.getElementById('dopaBar');
     els.modeClassicBtn = document.getElementById('modeClassicBtn');
-    els.modeTaBtn = document.getElementById('modeTaBtn');
     els.missionChip = document.getElementById('missionChip');
     els.missionText = document.getElementById('missionText');
     els.missionProg = document.getElementById('missionProg');
@@ -5208,7 +5204,6 @@
     els.questList = document.getElementById('questList');
     els.dailyAll = document.getElementById('dailyAll');
     els.top5Classic = document.getElementById('top5Classic');
-    els.top5Ta = document.getElementById('top5Ta');
     els.dailyShareBtn = document.getElementById('dailyShareBtn');
     els.dopaToast = document.getElementById('dopaToast');
     els.updateModal = document.getElementById('updateModal');
@@ -5379,8 +5374,8 @@
     if (els.feverBurst) els.feverBurst.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.missionPop) els.missionPop.addEventListener('animationend', function () { this.classList.remove('show'); });
 
-    // ① 모드 토글 · ② 미션 · ④ 오늘의 도전
-    var mbtns = [els.modeClassicBtn, els.modeTaBtn];
+    // ① 모드(🎮 클래식 단독 고정) · ② 미션 · ④ 오늘의 도전
+    var mbtns = [els.modeClassicBtn];
     for (var mb = 0; mb < mbtns.length; mb++) {
       if (!mbtns[mb]) continue;
       (function (btn) {
@@ -5470,7 +5465,9 @@
     bgmOn = lsGet(LS_BGM, '1') !== '0';
 
     // ── 2단계 도파민 저장값 복원 ──
-    mode = lsGet(LS_MODE, 'classic') === 'ta' ? 'ta' : 'classic';
+    // 🎮 클래식 단독 고정 — 예전에 저장된 mode === 'ta' 가 남아 있어도 로드 시 클래식으로 강제 전환
+    mode = 'classic';
+    lsSet(LS_MODE, 'classic');
     var bta = parseInt(lsGet(LS_BEST_TA, '0'), 10);
     bestTa = isFinite(bta) && bta > 0 ? bta : 0;
     try { collection = JSON.parse(lsGet(LS_COLL, '{}')) || {}; } catch (e) { collection = {}; }

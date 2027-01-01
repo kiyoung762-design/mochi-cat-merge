@@ -1295,12 +1295,10 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
   background: linear-gradient(180deg, #f8cb6e, #e2a33b); color: #5a2f0d;
   box-shadow: 0 1px 3px rgba(80, 40, 10, .3);
 }
-.mode-btn[data-mode="ta"].active {
-  background: linear-gradient(180deg, #ff9d8a, #ef5f5f); color: #fff;
-  box-shadow: 0 1px 3px rgba(120, 20, 20, .35), 0 0 10px rgba(255, 110, 90, .5);
-}
-.app.ta-low .mode-btn[data-mode="ta"].active { animation: taLowPulse .5s ease-in-out infinite alternate; }
-@keyframes taLowPulse { from { filter: brightness(1); } to { filter: brightness(1.4); } }
+/* 🎮 클래식 단독 고정 — 토글 대신 현재 모드 배지처럼 깔끔하게 */
+.mode-toggle.mode-single { flex: 0 0 auto; }
+.mode-toggle.mode-single .mode-btn { padding: 5px 9px; font-size: 11px; cursor: default; }
+.mode-toggle.mode-single .mode-btn:active { transform: none; }
 .mission-chip {
   flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px;
   height: 25px; padding: 0 9px; border-radius: 999px;
@@ -1495,7 +1493,7 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 }
 .daily-all[hidden] { display: none; }
 .top5-note { margin: 12px 2px 0; font-size: 9.5px; color: #a67947; }
-.top5-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.top5-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .top5-grid .sheet-sub { margin: 4px 2px 4px; }
 .top5-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
 .top5-list li {

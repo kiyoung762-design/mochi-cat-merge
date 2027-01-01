@@ -27,15 +27,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20270101g">
+  <link rel="stylesheet" href="styles.css?v=20270101h">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20270101g" defer></script>
-  <script src="js/audio.js?v=20270101g" defer></script>
-  <script src="js/match.js?v=20270101g" defer></script>
-  <script src="js/whack.js?v=20270101g" defer></script>
-  <script src="js/themes.js?v=20270101g" defer></script>
-  <script src="js/ads.js?v=20270101g" defer></script>
-  <script src="js/game.js?v=20270101g" defer></script>
+  <script src="js/i18n.js?v=20270101h" defer></script>
+  <script src="js/audio.js?v=20270101h" defer></script>
+  <script src="js/match.js?v=20270101h" defer></script>
+  <script src="js/whack.js?v=20270101h" defer></script>
+  <script src="js/themes.js?v=20270101h" defer></script>
+  <script src="js/ads.js?v=20270101h" defer></script>
+  <script src="js/game.js?v=20270101h" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -98,11 +98,10 @@
       </div>
     </div>
 
-    <!-- 🎮 도파민 바: 모드 토글(클래식/⏱ 2분) · 스테이지 미션 · 오늘의 도전 -->
+    <!-- 🎮 도파민 바: 모드(🎮 클래식 단독 고정) · 스테이지 미션 · 오늘의 도전 -->
     <div class="dopa-bar" id="dopaBar">
-      <div class="mode-toggle" id="modeToggle" role="group" aria-label="Game mode">
+      <div class="mode-toggle mode-single" id="modeToggle" role="group" aria-label="Game mode">
         <button type="button" class="mode-btn active" data-mode="classic" id="modeClassicBtn" aria-pressed="true"><span aria-hidden="true">🎮</span><span data-i18n="modeClassic">클래식</span></button>
-        <button type="button" class="mode-btn" data-mode="ta" id="modeTaBtn" aria-pressed="false"><span aria-hidden="true">⏱</span><span data-i18n="modeTA">2분</span></button>
       </div>
       <div class="mission-chip" id="missionChip" aria-live="polite">
         <span class="mission-ico" aria-hidden="true">🎯</span>
@@ -317,10 +316,6 @@
             <section>
               <h3 class="sheet-sub" data-i18n="dailyTopClassic">🎮 클래식 Top 5</h3>
               <ol class="top5-list" id="top5Classic"></ol>
-            </section>
-            <section>
-              <h3 class="sheet-sub" data-i18n="dailyTopTA">⏱ 타임어택 Top 5</h3>
-              <ol class="top5-list" id="top5Ta"></ol>
             </section>
           </div>
           <button type="button" class="btn-share sheet-share" id="dailyShareBtn" data-i18n="dailyShareBtn">📋 기록 카드 복사</button>
