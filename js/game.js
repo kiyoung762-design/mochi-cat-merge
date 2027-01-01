@@ -408,6 +408,7 @@
   var runMaxCombo = 0;
   var lastResult = null;
   var resultTitleKey = 'gameover';
+  var resultActionBusy = false;   // 🎬 전면 광고(() 다시 하기/홈으로) 진행 중 중복 탭 방지
   var modalOpenId = null;            // 'dex' | 'daily' | null
   var matchOpen = false;             // 🃏 모찌 짝맞추기 미니게임 열림 — 열려 있는 동안 본판 일시정지
   var toastTimerId = 0, shareFlashTimer = 0;
@@ -2726,6 +2727,65 @@
     if (taEnding) return;
     taEnding = true;
     endRun('taTimeUp');
+  }
+
+  /* ============================================================
+     🎬 게임 오버 결과 화면 액션 — [다시 하기] / [홈으로] (2.3.0 전면 영상광고)
+     · 한 판이 끝나 결과 화면이 뜬 뒤 이 버튼을 누를 때만 전면 영상광고를 1회 시도한다.
+     · 앱 시작 즉시·게임 플레이 도중에는 절대 노출하지 않는다 (AdMob 정책).
+     · 전면 광고가 없거나(웹 · 2.2.0 이하 구버전 앱) 60초 쿨타임이면 광고 없이 곧바로 진행한다.
+     ============================================================ */
+  function runResultAction(fn) {
+    if (resultActionBusy) return;
+    resultActionBusy = true;
+    var started = false;
+    function proceed() {
+      if (started) return;
+      started = true;
+      resultActionBusy = false;
+      fn();
+    }
+    try {
+      if (window.MochiAds && typeof window.MochiAds.showInterstitialGameOver === 'function') {
+        window.MochiAds.showInterstitialGameOver(proceed);
+        return;
+      }
+    } catch (e) {}
+    proceed();
+  }
+  function onAgainClick() {
+    runResultAction(function () { startGame(); });
+  }
+  function onHomeClick() {
+    runResultAction(function () { goHomeFromResult(); });
+  }
+  /* 결과 화면 → 타이틀(홈)으로 — 보드 비우고 어트랙트 장면으로 되돌린다 */
+  function goHomeFromResult() {
+    if (state !== 'gameover') return;
+    state = 'title';
+    pendingDrops = [];
+    removeAllCats();
+    particles = []; floaters = [];
+    combo = 0; comboTimer = 0; hitstopUntil = 0; comboGlow = 0;
+    dangerTimer = 0; dangerActive = false;
+    clearQueue = []; stageClearLock = false; shakeAnimT = 0; stopBoardShakeX();
+    dragging = false; pointerId = null;
+    if (els.comboBanner) els.comboBanner.classList.remove('show');
+    if (els.stageAura) els.stageAura.classList.remove('show', 'gold', 'ice');
+    if (els.stageRibbon) els.stageRibbon.classList.remove('show');
+    if (els.feverBurst) els.feverBurst.classList.remove('show');
+    if (els.feverBadge) els.feverBadge.classList.remove('show');
+    if (chillActive()) endChill();
+    hideHint();
+    els.overModal.classList.remove('show');
+    els.overModal.setAttribute('aria-hidden', 'true');
+    els.app.classList.add('title-mode');
+    els.titleOverlay.classList.remove('hide');
+    els.titleOverlay.setAttribute('aria-hidden', 'false');
+    buildAttract();
+    refreshShakeUI();
+    refreshDopaUI();
+    updateHud();
   }
 
   /* ============================================================
@@ -5162,6 +5222,7 @@
     els.goTitleBadge = document.getElementById('goTitleBadge');
     els.goTitleText = document.getElementById('goTitleText');
     els.shareBtn = document.getElementById('shareBtn');
+    els.homeBtn = document.getElementById('homeBtn');
     // 🎨 클리어 일러스트 카드 · 🖼️ 클리어 앨범
     els.clearCard = document.getElementById('clearCard');
     els.clearCardImg = document.getElementById('clearCardImg');
@@ -5293,7 +5354,8 @@
     window.addEventListener('devicemotion', onDeviceMotion);      // 📱 폰을 흔들면 모찌 믹스!
 
     els.startBtn.addEventListener('click', function () { startGame(); });
-    els.againBtn.addEventListener('click', function () { startGame(); });
+    els.againBtn.addEventListener('click', onAgainClick);
+    if (els.homeBtn) els.homeBtn.addEventListener('click', onHomeClick);
     if (els.shakeBtn) els.shakeBtn.addEventListener('click', onShakeClick);
     if (els.shakeBtn) els.shakeBtn.addEventListener('animationend', function (e) { if (e.animationName === 'shakeTapPop') this.classList.remove('tap-pop'); });
     // ⬆️ 구버전 앱 업데이트 안내 모달 (배경 탭 · 닫기 · 업데이트 링크)

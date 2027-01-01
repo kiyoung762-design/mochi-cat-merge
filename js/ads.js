@@ -34,6 +34,16 @@ window.MochiAds = (function () {
   var nativeTimer = 0;
   var pendingReason = 'closed';   // 네이티브 false 콜백의 이유 — 'closed'(닫기·중단) | 'not_ready'(광고 미로드)
 
+  /* ---- 전면 영상광고 (interstitial_game_over · 2.3.0) 상태 ----
+     • 게임 오버 결과 화면에서 [다시 하기] / [홈으로] 를 누를 때 1회 노출
+     • 연속 과다 노출 방지를 위해 최소 60초 쿨타임을 둔다 (AdMob 정책 준수) */
+  var INTERSTITIAL_COOLDOWN_MS = 60000;
+  var INTERSTITIAL_TIMEOUT_MS = 120000;
+  var lastInterstitialAt = 0;
+  var interstitialBusy = false;
+  var interstitialDone = null;
+  var interstitialTimer = 0;
+
   function dict() {
     var all = (window.MOCHI_I18N && window.MOCHI_I18N.dict) || {};
     var lang = document.documentElement.lang || 'ko';
@@ -122,6 +132,14 @@ window.MochiAds = (function () {
     try {
       var b = window.MochiNativeAd;
       if (b && typeof b.showRewardedShake === 'function') return b;
+    } catch (e) {}
+    return null;
+  }
+  /* Android 앱(2.3.0+) 전면 광고 브리지 — window.MochiNativeAd.showInterstitialGameOver() */
+  function nativeInterstitialBridge() {
+    try {
+      var b = window.MochiNativeAd;
+      if (b && typeof b.showInterstitialGameOver === 'function') return b;
     } catch (e) {}
     return null;
   }
@@ -247,14 +265,66 @@ window.MochiAds = (function () {
   window.__onMochiRewardedShake = onRewardedShakeResult;
   window.onRewardedShakeResult = onRewardedShakeResult;   // 네이티브가 다른 이름으로 부르는 경우 대비
 
+  /* ============================================================
+     전면 영상광고 (interstitial_game_over · 2.3.0)
+     • 호출 시점: 한 판이 끝나 게임 오버 결과 화면이 뜬 뒤, 유저가 [다시 하기] / [홈으로] 를 누를 때
+       (앱 시작 즉시·게임 플레이 도중에는 절대 호출하지 않는다)
+     • Android 앱 2.3.0+ (MochiNativeAd.showInterstitialGameOver 존재):
+         1) showInterstitialGameOver() 호출 → 네이티브가 AdMob 전면 광고 표시
+         2) 닫힘·실패 시 네이티브가 window.__onMochiInterstitialClosed() 호출 → onDone()
+     • 웹 브라우저 · 2.2.0 이하 구버전 앱 · 광고 미준비 · 60초 쿨타임: 광고 없이 곧바로 onDone()
+     • 어떤 경우에도 onDone() 이 정확히 1회 호출되어 게임 진행이 막히지 않는다.
+     ============================================================ */
+  function showInterstitialGameOver(onDone) {
+    var cb = typeof onDone === 'function' ? onDone : function () {};
+    var called = false;
+    function doneOnce() {
+      if (called) return;
+      called = true;
+      if (interstitialTimer) { clearTimeout(interstitialTimer); interstitialTimer = 0; }
+      interstitialBusy = false;
+      interstitialDone = null;
+      try { cb(); } catch (e) {}
+    }
+    if (interstitialBusy || busy) { doneOnce(); return; }   // 다른 광고가 표시 중이면 겹치지 않게 건너뜀
+    var bridge = nativeInterstitialBridge();
+    if (!bridge) { doneOnce(); return; }                    // 웹 · 2.2.0 이하 구버전 앱은 안전하게 스킵
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (lastInterstitialAt && (now - lastInterstitialAt) < INTERSTITIAL_COOLDOWN_MS) { doneOnce(); return; }
+    var ready = true;
+    try { if (typeof bridge.isInterstitialReady === 'function') ready = !!bridge.isInterstitialReady(); } catch (e) { ready = false; }
+    if (!ready) { doneOnce(); return; }                     // 광고 미로드 → 게임 진행을 막지 않고 바로 통과
+    interstitialBusy = true;
+    interstitialDone = doneOnce;
+    lastInterstitialAt = now;
+    try {
+      bridge.showInterstitialGameOver();
+    } catch (e) {
+      doneOnce(); return;
+    }
+    interstitialTimer = setTimeout(function () {
+      if (interstitialBusy) doneOnce();
+    }, INTERSTITIAL_TIMEOUT_MS);
+  }
+  /* 네이티브가 전면 광고 닫힘/실패 후 호출하는 창구 — window.__onMochiInterstitialClosed() */
+  function onInterstitialClosed() {
+    if (!interstitialBusy) return;                          // 대기 중인 전면 광고가 없으면 무시(중복/지연 콜백 방어)
+    if (interstitialDone) interstitialDone();
+  }
+  window.__onMochiInterstitialClosed = onInterstitialClosed;
+  window.onMochiInterstitialClosed = onInterstitialClosed; // 네이티브가 다른 이름으로 부르는 경우 대비
+
   return {
     CONFIG: CONFIG,
     showRewardedAd: showRewardedAd,
+    showInterstitialGameOver: showInterstitialGameOver,
     capability: capability,
     appVersion: appVersion,
     initBanner: initBanner,
     isBusy: function () { return busy; },
     isNativeRewardedPending: function () { return !!(busy && nativeMode === 'shake'); },
+    isInterstitialPending: function () { return interstitialBusy; },
+    interstitialCooldownMs: function () { return INTERSTITIAL_COOLDOWN_MS; },
     _onNativeResult: onNativeResult,
     _previewSeconds: function () { return CONFIG.PREVIEW_SECONDS; }
   };
