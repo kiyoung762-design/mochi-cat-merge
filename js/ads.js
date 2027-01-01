@@ -32,6 +32,7 @@ window.MochiAds = (function () {
   var rewardCb = null;
   var closeCb = null;
   var nativeTimer = 0;
+  var pendingReason = 'closed';   // 네이티브 false 콜백의 이유 — 'closed'(닫기·중단) | 'not_ready'(광고 미로드)
 
   function dict() {
     var all = (window.MOCHI_I18N && window.MOCHI_I18N.dict) || {};
@@ -56,7 +57,8 @@ window.MochiAds = (function () {
     els.card = document.getElementById('adCard');
   }
 
-  function finish(rewarded) {
+  /* reason: 'rewarded' | 'closed' | 'not_ready' | 'timeout' | 'error' | 'app-outdated' */
+  function finish(rewarded, reason) {
     cancelAnimationFrame(rafId);
     rafId = 0;
     if (nativeTimer) { clearTimeout(nativeTimer); nativeTimer = 0; }
@@ -67,10 +69,11 @@ window.MochiAds = (function () {
       els.overlay.setAttribute('aria-hidden', 'true');
     }
     busy = false;
+    var why = reason || (rewarded ? 'rewarded' : 'closed');
     var rc = rewardCb, cc = closeCb;
-    rewardCb = null; closeCb = null;
+    rewardCb = null; closeCb = null; pendingReason = 'closed';
     if (rewarded && rc) { try { rc(); } catch (e) {} }
-    if (cc) { try { cc(!!rewarded); } catch (e) {} }
+    if (cc) { try { cc(!!rewarded, why); } catch (e) {} }
   }
 
   function paintPreview(now) {
@@ -84,7 +87,7 @@ window.MochiAds = (function () {
   function tick() {
     var now = performance.now();
     paintPreview(now);
-    if (now - startedAt >= previewMs) { finish(true); return; }
+    if (now - startedAt >= previewMs) { finish(true, 'rewarded'); return; }
     rafId = requestAnimationFrame(tick);
   }
 
@@ -121,6 +124,23 @@ window.MochiAds = (function () {
       if (b && typeof b.showRewardedShake === 'function') return b;
     } catch (e) {}
     return null;
+  }
+  /* 보상형 광고 기능 상태 —
+       'native'       : Android 앱 2.2.0+ (MochiNativeAd 브리지 있음 → 실제 AdMob 보상형)
+       'app-outdated' : Android 앱 2.1.0 이하 (브리지 없음 → 광고 재생 불가, 업데이트 안내 필요)
+       'preview'      : 일반 웹 브라우저 (다온소프트 자체 미리보기 3초) */
+  function capability() {
+    if (nativeShakeBridge()) return 'native';
+    if (isNativeApp()) return 'app-outdated';
+    return 'preview';
+  }
+  /* 현재 설치된 앱 버전 문자열 (없으면 '') — 앱이 주입한 __MOCHI_APP_VERSION__ → UA → MochiAndroid.getVersion() 순 */
+  function appVersion() {
+    try { if (window.__MOCHI_APP_VERSION__) return String(window.__MOCHI_APP_VERSION__); } catch (e) {}
+    var m = /MochiAndroid\/([\d.]+)/.exec((navigator && navigator.userAgent) || '');
+    if (m && m[1]) return m[1];
+    try { if (window.MochiAndroid && typeof window.MochiAndroid.getVersion === 'function') return String(window.MochiAndroid.getVersion()); } catch (e) {}
+    return '';
   }
   function initBanner() {
     var slot = document.getElementById('ad-banner-slot');
@@ -171,16 +191,21 @@ window.MochiAds = (function () {
     if (shakeBridge) {
       busy = true;
       nativeMode = 'shake';
+      /* isRewardedReady() → 미리 로드된 광고가 없으면 네이티브가 곧바로 false 를 콜백한다(그리고 백그라운드 재로드).
+         그 경우 'not_ready' 로 구분해 "광고를 준비 중이에요" 안내를 띄운다. */
+      var ready = true;
+      try { if (typeof shakeBridge.isRewardedReady === 'function') ready = !!shakeBridge.isRewardedReady(); } catch (e) { ready = true; }
+      pendingReason = ready ? 'closed' : 'not_ready';
       try {
         shakeBridge.showRewardedShake();
       } catch (e) {
-        finish(false);              // 브리지 호출 실패 → 취소/실패와 동일하게 처리(흔들기 실행 안 함)
+        finish(false, 'error');     // 브리지 호출 실패 → 취소/실패와 동일하게 처리(흔들기 실행 안 함)
         return true;
       }
       nativeTimer = setTimeout(function () {
         if (busy && nativeMode === 'shake') {
           try { if (typeof shakeBridge.cancel === 'function') shakeBridge.cancel(); } catch (e) {}
-          finish(false);
+          finish(false, 'timeout');
         }
       }, CONFIG.NATIVE_TIMEOUT_MS);
       return true;
@@ -194,7 +219,7 @@ window.MochiAds = (function () {
         nativeMode = 'legacy';
         try {
           bridge.showRewardedAd(CONFIG.REWARDED_AD_UNIT_ID);
-          nativeTimer = setTimeout(function () { if (busy && nativeMode === 'legacy') { try { if (bridge.cancel) bridge.cancel(); } catch (e) {} finish(false); } }, CONFIG.NATIVE_TIMEOUT_MS);
+          nativeTimer = setTimeout(function () { if (busy && nativeMode === 'legacy') { try { if (bridge.cancel) bridge.cancel(); } catch (e) {} finish(false, 'timeout'); } }, CONFIG.NATIVE_TIMEOUT_MS);
           return true;
         } catch (e) {
           busy = false;
@@ -205,7 +230,7 @@ window.MochiAds = (function () {
 
     /* ③ 앱 WebView 인데 보상형 브리지가 없는 경우(구버전 앱 등) — 가짜 미리보기 광고를 띄우지 않고 실패로 종료 */
     if (isNativeApp()) {
-      finish(false);
+      finish(false, 'app-outdated');
       return true;
     }
 
@@ -216,7 +241,7 @@ window.MochiAds = (function () {
   /* 네이티브(AdMob WebView 래퍼)가 광고 종료 후 호출하는 창구 — window.__onMochiRewardedShake(true|false) */
   function onNativeResult(rewarded) {
     if (!busy || !nativeMode) return;   // 대기 중인 네이티브 광고가 없으면 무시(중복/지연 콜백 방어)
-    finish(!!rewarded);
+    finish(!!rewarded, rewarded ? 'rewarded' : pendingReason);
   }
   function onRewardedShakeResult(rewarded) { onNativeResult(rewarded); }
   window.__onMochiRewardedShake = onRewardedShakeResult;
@@ -225,6 +250,8 @@ window.MochiAds = (function () {
   return {
     CONFIG: CONFIG,
     showRewardedAd: showRewardedAd,
+    capability: capability,
+    appVersion: appVersion,
     initBanner: initBanner,
     isBusy: function () { return busy; },
     isNativeRewardedPending: function () { return !!(busy && nativeMode === 'shake'); },

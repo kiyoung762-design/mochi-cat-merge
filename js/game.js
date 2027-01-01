@@ -351,6 +351,7 @@
   var shakeDir = -1;                    // 이번 흔들기의 첫 스웨이 방향 (+1 오른쪽, -1 왼쪽 · 버튼은 항상 왼쪽 먼저 = 좌→우→좌)
   var shakeDiag = { dir: -1, pulses: [], maxVX: 0, maxVY: 0, maxVYUp: 0, maxVYDown: 0, maxSpeed: 0, escapes: 0, maxPen: 0, maxPenX: 0, maxPenY: 0 };   // 검증용 진단
   var adBusy = false, adsPaused = false;
+  var updateOpen = false, adSlowTimer = 0;   // ⬆️ 구버전 앱 업데이트 안내 모달 · 보상형 광고 무응답 안내 타이머
   var shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
   var motionAsked = false, motionPermission = 'none', motionEvents = 0, motionLastDelta = 0, motionReadyAt = 0;
   var lastMotionX = null, lastMotionY = 0, lastMotionZ = 0, lastMotionT = 0;
@@ -572,7 +573,13 @@
     void els.dopaToast.offsetWidth;
     els.dopaToast.classList.add('show');
     if (toastTimerId) clearTimeout(toastTimerId);
-    toastTimerId = setTimeout(function () { if (els.dopaToast) els.dopaToast.classList.remove('show'); }, 2200);
+    // 글자 수에 따라 표시 시간을 늘려 긴 안내문도 끝까지 읽을 수 있게 (2.6초~4.6초)
+    var ms = Math.max(2600, Math.min(4600, 1600 + String(msg || '').length * 45));
+    toastTimerId = setTimeout(function () { if (els.dopaToast) els.dopaToast.classList.remove('show'); }, ms);
+  }
+  function hideToast() {
+    if (toastTimerId) { clearTimeout(toastTimerId); toastTimerId = 0; }
+    if (els.dopaToast) els.dopaToast.classList.remove('show');
   }
 
   /* ---------------- ① 모드: 클래식 ↔ ⏱ 2분 타임어택 ---------------- */
@@ -1276,7 +1283,7 @@
     modalOpenId = null;
     refreshShakeUI();
   }
-  function uiPaused() { return modalOpenId != null || matchOpen; }
+  function uiPaused() { return modalOpenId != null || matchOpen || updateOpen; }
 
   // 🃏 모찌 짝맞추기 · 🔨 모찌 뿅망치 — 열고 닫을 때 본판 게임 일시정지/재개 (js/match.js·js/whack.js 가 mochi:match·mochi:whack 이벤트를 보낸다)
   function onMatchEvent(e) {
@@ -1316,6 +1323,7 @@
     }
     refreshDexTitles();
     refreshShakeUI();
+    if (updateOpen) refreshUpdateGuideTexts();
     refreshMuteBtn();
     refreshBgmBtn();
     if (els.goMaxName && maxLevel > 0) els.goMaxName.textContent = catName(maxLevel);
@@ -2286,6 +2294,17 @@
   /* ============================================================
      🐾 SHAKE SKILL — cat paw shakes the jar (Matter.js applyForce)
      ============================================================ */
+  function adCapability() {
+    try { return (window.MochiAds && typeof window.MochiAds.capability === 'function') ? window.MochiAds.capability() : 'preview'; } catch (e) { return 'preview'; }
+  }
+  /* 현재 설치된 앱 버전 (앱 주입 플래그 → UA → MochiAndroid.getVersion) — 모르면 '' */
+  function appVersionLabel() {
+    try { if (window.__MOCHI_APP_VERSION__) return String(window.__MOCHI_APP_VERSION__); } catch (e) {}
+    var m = /MochiAndroid\/([\d.]+)/.exec((navigator && navigator.userAgent) || '');
+    if (m && m[1]) return m[1];
+    try { if (window.MochiAndroid && typeof window.MochiAndroid.getVersion === 'function') return String(window.MochiAndroid.getVersion()); } catch (e) {}
+    return '';
+  }
   function refreshShakeUI() {
     if (!els.shakeBtn) return;
     var adMode = shakesLeft <= 0;
@@ -2294,11 +2313,44 @@
     // 무료 남음: 흔들기 + 배지 3→2→1 / 소진: 📺 + '광고\n흔들기' 2줄 라벨 + AD 배지 (46px 플로팅 탭 폭 안에 들어오게)
     if (els.shakeLabel) els.shakeLabel.textContent = adMode ? tr('shakeAdBtn') : tr('shake');
     if (els.shakeCount) els.shakeCount.textContent = adMode ? tr('shakeAdBadge') : String(Math.max(0, shakesLeft));
-    var disabled = state !== 'playing' || shakeCooldown > 0 || adBusy;
+    var disabled = state !== 'playing' || shakeCooldown > 0 || adBusy || updateOpen;
     els.shakeBtn.disabled = disabled;
-    var label = adMode ? tr('shakeAd') : (tr('shake') + ' (' + Math.max(0, shakesLeft) + ')');
+    els.shakeBtn.classList.toggle('waiting', !!adBusy);   // 광고 응답 대기 중 — 멈춘 것처럼 보이지 않게 펄스
+    // 구버전 앱(브리지 없음): 광고가 재생될 수 없으므로 라벨에 ‘앱 업데이트 필요’를 표시
+    var outdated = adMode && adCapability() === 'app-outdated';
+    var label = adMode ? tr(outdated ? 'shakeUpdateAria' : 'shakeAd') : (tr('shake') + ' (' + Math.max(0, shakesLeft) + ')');
     els.shakeBtn.setAttribute('aria-label', label);
     els.shakeBtn.setAttribute('title', label);
+  }
+
+  /* ⬆️ 구버전 앱(2.1.0 이하 · 보상형 광고 브리지 없음) — 광고 대신 업데이트 안내 모달 */
+  function refreshUpdateGuideTexts() {
+    if (els.updateTitle) els.updateTitle.textContent = tr('updateTitle');
+    if (els.updateGoBtn) els.updateGoBtn.textContent = tr('updateGo');
+    if (els.updateCloseBtn) els.updateCloseBtn.textContent = tr('updateClose');
+    if (els.updateBody) {
+      var v = appVersionLabel();
+      els.updateBody.textContent = v ? fmtT('updateBodyVer', { v: v }) : tr('updateBody');
+    }
+  }
+  function openUpdateGuide() {
+    if (!els.updateModal) { showToast(tr('shakeLegacyToast')); return; }
+    if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
+    hideToast();                            // 뒤에 남은 안내 토스트 정리 — 모달에 집중
+    updateOpen = true;
+    refreshUpdateGuideTexts();
+    els.updateModal.classList.add('show');
+    els.updateModal.setAttribute('aria-hidden', 'false');
+    refreshShakeUI();
+  }
+  function closeUpdateGuide() {
+    if (!updateOpen) return;
+    updateOpen = false;
+    if (els.updateModal) {
+      els.updateModal.classList.remove('show');
+      els.updateModal.setAttribute('aria-hidden', 'true');
+    }
+    refreshShakeUI();
   }
 
   function performShake(dir) {
@@ -2381,37 +2433,57 @@
   //  · 웹 브라우저: MochiAds 미리보기 모달(3초) → 완료 시 +1회 (기존 데모 흐름)
   //  · 취소·실패·미로드(false): 안내 토스트만 띄우고 흔들기 실행 안 함. 광고 중 중복 탭은 adBusy 로 차단
   function requestShake(source, dir) {
-    if (state !== 'playing' || adBusy || adsPaused) return false;
+    if (state !== 'playing' || adBusy || adsPaused || updateOpen) return false;
     if (shakeCooldown > 0) return false;
     if (shakesLeft > 0) {
       shakesLeft--;
       if (source === 'motion') shakeStats.motion++; else shakeStats.button++;
       performShake(dir);
       refreshShakeUI();
+      // 무료 3회를 다 쓴 순간, 구버전 앱이면 곧바로 상황을 알려 준다
+      if (shakesLeft <= 0 && adCapability() === 'app-outdated') showToast(tr('shakeLegacyToast'));
       return true;
     }
     // 무료 소진 후: 폰을 그냥 흔드는 동작(DeviceMotion)은 광고를 띄우지 않는다 — 광고는 사용자가 버튼을 눌렀을 때만
     if (source === 'motion') {
-      showToast(tr('shakeAdHint'));
+      showToast(tr(adCapability() === 'app-outdated' ? 'shakeLegacyToast' : 'shakeAdHint'));
       return false;
     }
+    // ⬆️ 구버전 앱(2.1.0 이하 · 보상형 광고 브리지 없음): 광고가 재생될 수 없으므로 업데이트 안내 모달을 띄운다
+    //    (예전엔 맞지 않는 토스트만 2.2초 띄우고 끝나 사용자 눈에는 "반응없음"으로 보였다)
+    if (adCapability() === 'app-outdated') { openUpdateGuide(); return false; }
     var ads = window.MochiAds;
     if (!ads || typeof ads.showRewardedAd !== 'function') { showToast(tr('shakeAdFail')); return false; }
     adBusy = true;
     adsPaused = true;                      // 광고 중에는 게임 시간·물리 정지
     shakeStats.ads++;
     refreshShakeUI();
+    showToast(tr('shakeAdLoading'));       // 네이티브 광고가 화면을 덮기 전까지 ‘불러오는 중’ 표시 (무응답이어도 상태가 보이게)
+    if (adSlowTimer) clearTimeout(adSlowTimer);
+    adSlowTimer = setTimeout(function () {
+      adSlowTimer = 0;
+      if (adBusy) showToast(tr('shakeAdSlow'));   // 6초째 응답이 없으면 한 번 더 안내
+    }, 6000);
     ads.showRewardedAd(function onReward() {
+      if (adSlowTimer) { clearTimeout(adSlowTimer); adSlowTimer = 0; }
+      hideToast();                          // '불러오는 중' 안내를 곧바로 거둔다 (보상 성공 — 실패 토스트 없음)
       adBusy = false;
       adsPaused = false;
       shakeCooldown = 0;
       shakeStats.adShakes++;
       performShake(dir);
       refreshShakeUI();
-    }, function onClose(ok) {
+    }, function onClose(ok, reason) {
+      if (adSlowTimer) { clearTimeout(adSlowTimer); adSlowTimer = 0; }
+      hideToast();
       adBusy = false;
       adsPaused = false;
-      if (!ok) showToast(tr('shakeAdFail'));  // 취소·실패·미로드 — 흔들기 실행 안 함
+      if (!ok) {                           // 취소·실패·미로드 — 흔들기 실행 안 함, 이유에 맞는 안내
+        if (reason === 'app-outdated') openUpdateGuide();
+        else if (reason === 'not_ready') showToast(tr('shakeAdNotReady'));
+        else if (reason === 'timeout' || reason === 'error') showToast(tr('shakeAdTimeout'));
+        else showToast(tr('shakeAdFail'));
+      }
       refreshShakeUI();
     });
     return true;
@@ -2577,7 +2649,13 @@
     ctx.restore();
   }
 
-  function onShakeClick() { requestShake('button'); }
+  function nudgeShakeBtn() {
+    if (!els.shakeBtn) return;
+    els.shakeBtn.classList.remove('tap-pop');
+    void els.shakeBtn.offsetWidth;          // 리플로우 — 연속 탭에도 매번 처음부터 재생
+    els.shakeBtn.classList.add('tap-pop');
+  }
+  function onShakeClick() { nudgeShakeBtn(); requestShake('button'); }
 
   function onScorePulse() {
     els.score.classList.remove('bump');
@@ -4963,6 +5041,10 @@
 
   function onKeyDown(e) {
     if (matchOpen) return;             // 🃏 짝맞추기 화면에서는 본판 키 조작 차단 (Esc 닫기는 match.js가 처리)
+    if (updateOpen) {
+      if (e.key === 'Escape') { closeUpdateGuide(); e.preventDefault(); }
+      return;
+    }
     if (albumOpen) {
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { closeAlbumView(); e.preventDefault(); }
       return;
@@ -5069,6 +5151,11 @@
     els.top5Ta = document.getElementById('top5Ta');
     els.dailyShareBtn = document.getElementById('dailyShareBtn');
     els.dopaToast = document.getElementById('dopaToast');
+    els.updateModal = document.getElementById('updateModal');
+    els.updateTitle = document.getElementById('updateTitle');
+    els.updateBody = document.getElementById('updateBody');
+    els.updateGoBtn = document.getElementById('updateGoBtn');
+    els.updateCloseBtn = document.getElementById('updateCloseBtn');
     els.goTitle = document.getElementById('goTitle');
     els.goCombo = document.getElementById('goCombo');
     els.goMaxLv = document.getElementById('goMaxLv');
@@ -5208,6 +5295,11 @@
     els.startBtn.addEventListener('click', function () { startGame(); });
     els.againBtn.addEventListener('click', function () { startGame(); });
     if (els.shakeBtn) els.shakeBtn.addEventListener('click', onShakeClick);
+    if (els.shakeBtn) els.shakeBtn.addEventListener('animationend', function (e) { if (e.animationName === 'shakeTapPop') this.classList.remove('tap-pop'); });
+    // ⬆️ 구버전 앱 업데이트 안내 모달 (배경 탭 · 닫기 · 업데이트 링크)
+    if (els.updateModal) els.updateModal.addEventListener('click', function (e) { if (e.target === els.updateModal) closeUpdateGuide(); });
+    if (els.updateCloseBtn) els.updateCloseBtn.addEventListener('click', function (e) { e.stopPropagation(); closeUpdateGuide(); });
+    if (els.updateGoBtn) els.updateGoBtn.addEventListener('click', function () { closeUpdateGuide(); });
     if (els.stageAura) els.stageAura.addEventListener('animationend', function () { this.classList.remove('show'); });
     if (els.stageRibbon) els.stageRibbon.addEventListener('animationend', function () { this.classList.remove('show'); });
     // 🎨 STAGE CLEAR 일러스트 카드 — 탭하면 다음 스테이지로 슝~ / 🖼️ 클리어 앨범 크게 보기
@@ -5475,6 +5567,12 @@
           toastText: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
           shakeDangerFree: +Math.max(0, shakeDangerFreeUntil - time).toFixed(2),
           shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
+          adCapability: adCapability(), appVersionLabel: appVersionLabel(), updateOpen: updateOpen,
+          updateShown: !!(els.updateModal && els.updateModal.classList.contains('show')),
+          updateTitleText: els.updateTitle ? els.updateTitle.textContent : '', updateBodyText: els.updateBody ? els.updateBody.textContent : '',
+          updateGoText: els.updateGoBtn ? els.updateGoBtn.textContent : '', updateGoHref: els.updateGoBtn ? (els.updateGoBtn.getAttribute('href') || '') : '', updateCloseText: els.updateCloseBtn ? els.updateCloseBtn.textContent : '',
+          toastClass: els.dopaToast ? els.dopaToast.className : '', toastOpacity: els.dopaToast ? getComputedStyle(els.dopaToast).opacity : '',
+          toastRect: els.dopaToast ? (function () { var r = els.dopaToast.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })() : null,
           shakeDir: shakeDir, shakeDirName: shakeDir > 0 ? 'right' : 'left', shakeSide: shakeSide,
           shakeDiag: { dir: shakeDiag.dir, pulses: shakeDiag.pulses.slice(), maxVX: +shakeDiag.maxVX.toFixed(2), maxVY: +shakeDiag.maxVY.toFixed(2), maxVYUp: +shakeDiag.maxVYUp.toFixed(2), maxVYDown: +shakeDiag.maxVYDown.toFixed(2), maxSpeed: +shakeDiag.maxSpeed.toFixed(2), escapes: shakeDiag.escapes, maxPen: shakeDiag.maxPen, maxPenX: shakeDiag.maxPenX, maxPenY: shakeDiag.maxPenY },
           boardShakeCls: !!(els.stage && els.stage.classList.contains('shake-x')),

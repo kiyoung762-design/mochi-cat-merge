@@ -753,6 +753,67 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 .stage .skill-btn.side .skill-label:lang(ja), html[lang="ja"] .stage .skill-btn.side .skill-label { font-size: 10px; max-width: 44px; }
 .stage .skill-btn.side .shake-count { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
 .title-mode .skill-btn.side { opacity: 0; visibility: hidden; pointer-events: none; }
+/* 탭할 때마다 또렷한 눌림 피드백 (성공·광고 대기·업데이트 안내 모두 동일) */
+.skill-btn.tap-pop { animation: shakeTapPop .36s cubic-bezier(.3, .7, .3, 1); }
+@keyframes shakeTapPop {
+  0% { transform: scale(1); }
+  30% { transform: scale(.84) rotate(-4deg); }
+  62% { transform: scale(1.1) rotate(3deg); }
+  82% { transform: scale(.97) rotate(-1deg); }
+  100% { transform: scale(1); }
+}
+/* 보상형 광고 응답 대기 중 — 버튼이 살아 있다는 표시 (멈춘 것처럼 보이지 않게) */
+.skill-btn.waiting { animation: shakeWaitPulse .9s ease-in-out infinite alternate; }
+@keyframes shakeWaitPulse {
+  from { box-shadow: 0 0 0 0 rgba(124, 142, 255, .0); }
+  to { box-shadow: 0 0 0 5px rgba(124, 142, 255, .45); }
+}
+
+/* ⬆️ 구버전 앱 업데이트 안내 모달 (2.1.0 이하 · 광고 흔들기 탭) */
+.update-overlay { z-index: 62; }
+.update-card { padding: 0 22px 22px; }
+.update-ico {
+  position: relative; width: 84px; height: 84px; margin-top: -42px;
+  border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #f4f7ff, #cfd8ff 72%, #aebcf5);
+  box-shadow: inset 0 0 0 2px #9dacf0, 0 6px 14px rgba(50, 60, 140, .28);
+}
+.update-ico span { font-size: 38px; line-height: 1; }
+.update-ico i {
+  position: absolute; right: -6px; bottom: -4px; font-style: normal;
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 17px; line-height: 1; color: #ffffff;
+  background: linear-gradient(180deg, #6f8cff, #3a50d4);
+  box-shadow: 0 2px 6px rgba(30, 40, 120, .35), inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+.update-title { margin: 12px 0 0; font-size: 23px; line-height: 1.2; word-break: keep-all; }
+.update-body {
+  margin: 12px 0 0; padding: 10px 12px; border-radius: 16px;
+  width: 100%; box-sizing: border-box;
+  background: rgba(255, 255, 255, .72); box-shadow: inset 0 0 0 1.5px rgba(236, 196, 140, .8);
+  font-size: 13px; line-height: 1.5; color: #6b3a15; text-align: center;
+  white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere;
+}
+.update-actions { gap: 8px; margin-top: 14px; }
+.update-go {
+  display: inline-block; text-decoration: none; cursor: pointer;
+  min-width: 190px; padding: 11px 26px 12px; border-radius: 999px;
+  font-size: 17px; letter-spacing: .5px; color: #ffffff; text-align: center;
+  background: linear-gradient(180deg, #7c93ff 0%, #4a60e0 55%, #3546c0 100%);
+  box-shadow: 0 4px 0 #26328e, 0 8px 16px rgba(30, 40, 120, .32), inset 0 1px 0 rgba(255, 255, 255, .45);
+  transition: transform .1s;
+}
+.update-go:active { transform: translateY(3px); box-shadow: 0 1px 0 #26328e, 0 3px 8px rgba(30, 40, 120, .3), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.update-close {
+  pointer-events: auto; border: 0; cursor: pointer; font-family: inherit;
+  padding: 8px 26px 9px; border-radius: 999px; font-size: 14px; letter-spacing: .3px;
+  color: #6b3a15; background: rgba(255, 255, 255, .82);
+  box-shadow: inset 0 0 0 1.5px rgba(236, 196, 140, .95), 0 2px 5px rgba(90, 50, 20, .12);
+}
+.update-close:active { transform: translateY(1px); }
+html[lang="en"] .update-title { font-size: 21px; }
+html[lang="ja"] .update-title { font-size: 20px; }
+html[lang="en"] .update-go, html[lang="ja"] .update-go { font-size: 15px; padding-left: 20px; padding-right: 20px; }
 .dex-progress { color: #a67642; }
 .dex-progress b { color: #6b3d17; font-weight: 400; }
 .dex-strip { display: flex; gap: 4px; justify-content: center; align-items: center; }
@@ -1472,12 +1533,17 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 
 .dopa-toast {
   position: absolute; left: 50%; bottom: 128px; z-index: 55;
-  transform: translateX(-50%) translateY(10px); max-width: calc(100% - 32px);
-  padding: 8px 15px 9px; border-radius: 999px; background: rgba(70, 40, 15, .9); color: #fff5e2;
-  font-size: 12px; letter-spacing: .1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+  transform: translateX(-50%) translateY(10px) scale(.96);
+  width: max-content; max-width: calc(100% - 26px);
+  padding: 10px 18px 11px; border-radius: 18px;
+  background: rgba(56, 30, 9, .95); color: #fff6e4;
+  font-size: 13.5px; line-height: 1.36; letter-spacing: .1px; text-align: center;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  box-shadow: 0 8px 22px rgba(40, 20, 5, .38), inset 0 0 0 1.5px rgba(255, 214, 140, .6);
+  text-shadow: 0 1px 0 rgba(40, 20, 5, .55);
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
 }
-.dopa-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.dopa-toast.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 
 /* ============================================================
    🎨 클리어 동물 일러스트 — STAGE CLEAR 축하 카드 · 🖼️ 클리어 앨범

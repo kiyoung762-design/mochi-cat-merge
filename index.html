@@ -27,15 +27,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20270101d">
+  <link rel="stylesheet" href="styles.css?v=20270101e">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20270101d" defer></script>
-  <script src="js/audio.js?v=20270101d" defer></script>
-  <script src="js/match.js?v=20270101d" defer></script>
-  <script src="js/whack.js?v=20270101d" defer></script>
-  <script src="js/themes.js?v=20270101d" defer></script>
-  <script src="js/ads.js?v=20270101d" defer></script>
-  <script src="js/game.js?v=20270101d" defer></script>
+  <script src="js/i18n.js?v=20270101e" defer></script>
+  <script src="js/audio.js?v=20270101e" defer></script>
+  <script src="js/match.js?v=20270101e" defer></script>
+  <script src="js/whack.js?v=20270101e" defer></script>
+  <script src="js/themes.js?v=20270101e" defer></script>
+  <script src="js/ads.js?v=20270101e" defer></script>
+  <script src="js/game.js?v=20270101e" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -267,6 +267,19 @@
         <div class="ad-bar"><i id="adBar"></i></div>
         <div class="ad-count"><b id="adCount">3</b></div>
         <p class="ad-note" data-i18n="adNote">웹 체험용 미리보기 · 앱에서는 AdMob 보상형 광고가 재생돼요</p>
+      </div>
+    </div>
+
+    <!-- ⬆️ 구버전 앱(2.1.0 이하 · 보상형 광고 브리지 없음) — 광고 흔들기 탭 시 업데이트 안내 -->
+    <div class="overlay modal-overlay update-overlay" id="updateModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <div class="modal-card update-card">
+        <div class="update-ico" aria-hidden="true"><span>📺</span><i>⬆️</i></div>
+        <h2 class="modal-title update-title" id="updateTitle" data-i18n="updateTitle">앱 업데이트가 필요해요</h2>
+        <p class="update-body" id="updateBody"></p>
+        <div class="modal-actions update-actions">
+          <a class="update-go" id="updateGoBtn" href="https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge" rel="noopener" data-i18n="updateGo">구글 플레이에서 업데이트</a>
+          <button type="button" class="update-close" id="updateCloseBtn" data-i18n="updateClose">닫기</button>
+        </div>
       </div>
     </div>
 
