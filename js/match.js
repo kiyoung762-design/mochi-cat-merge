@@ -64,6 +64,10 @@
     if (S.unlock) S.unlock();
     if (typeof S[name] === 'function') S[name](a);
   }
+  function bgm(name, a) {
+    var S = window.MochiAudio;
+    if (S && typeof S[name] === 'function') return S[name](a);
+  }
   function haptic(p) { if (navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } }
 
   var els = {};
@@ -220,6 +224,7 @@
   function close() {
     if (!opened) return false;
     stopAllTimers();
+    bgm('matchBgmStop');            // 🎵 짝맞추기 BGM 정지 → 본게임 테마 BGM 복귀
     hideClear();
     opened = false;
     phase = 'idle';
@@ -233,6 +238,7 @@
   function startRound(k) {
     if (DIFFS[k]) diff = k;
     lsSet(LS_DIFF, diff);
+    bgm('matchBgmStart', diff);     // 🎵 난이도별 전용 퍼즐 BGM (쉬움=새벽 창가 · 보통=창가의 오후 · 하드=집중 모드)
     stopAllTimers();
     hideClear();
     if (els.banner) { els.banner.classList.remove('show'); els.banner.textContent = ''; }
@@ -402,6 +408,7 @@
     lastResult = res;
     renderDiffs();
     renderClear(res, isNew);
+    bgm('matchBgmDuck', true);      // 🎵 클리어 카드 위에서는 살짝 낮춰서
     sfx('matchWin');
     haptic([24, 40, 24, 40, 70]);
     els.clear.classList.add('show');

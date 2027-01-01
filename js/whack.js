@@ -59,6 +59,10 @@
     if (S.unlock) S.unlock();
     if (typeof S[name] === 'function') S[name](a);
   }
+  function bgm(name, a) {
+    var S = window.MochiAudio;
+    if (S && typeof S[name] === 'function') return S[name](a);
+  }
   function haptic(p) { if (navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } }
 
   var els = {};
@@ -238,6 +242,7 @@
   function close() {
     if (!opened) return false;
     stopLoop();
+    bgm('whackBgmStop');            // 🎵 뿅망치 BGM 정지 → 본게임 테마 BGM 복귀
     hideResult();
     resetHoles();
     phase = 'idle';
@@ -294,6 +299,7 @@
   function startRound(k) {
     if (DIFFS[k]) diff = k;
     lsSet(LS_DIFF, diff);
+    bgm('whackBgmStart', diff);     // 🎵 난이도별 전용 BGM (쉬움=베이커리 카페 · 보통=피치카토 팝 · 하드=아케이드 추격)
     stopLoop();
     hideResult();
     resetHoles();
@@ -481,6 +487,7 @@
     combo = 0;
     if (fever) {
       fever = false;
+      bgm('whackBgmFever', false);   // 🎵 피버 종료 → 원래 템포·레이어로
       updateFeverUI();
       updateHud(false);
     }
@@ -489,6 +496,7 @@
   function onFeverStart() {
     updateFeverUI();
     showBanner(tr('whackBannerFever'), 3);
+    bgm('whackBgmFever', true);       // 🎵 피버 타임 — 곡이 끊기지 않고 템포 업 + 반짝이는 아르페지오
     sfx('fever');
     haptic([16, 30, 16, 30, 60]);
     // 보드 중앙 황금 파티클 폭발
@@ -519,6 +527,8 @@
       }
     }
     fever = false;
+    bgm('whackBgmFever', false);
+    bgm('whackBgmDuck', true);        // 🎵 결과 카드 위에서는 살짝 낮춰서
     updateFeverUI();
     var cfg = DIFFS[diff];
     var stars = score >= cfg.star3 ? 3 : (score >= cfg.star2 ? 2 : 1);

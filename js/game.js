@@ -370,6 +370,7 @@
   var hammerPending = [];        // 착탄 예약 (휘익! 낙하가 끝나면 쿵!! 폭발)
   var lastHammer = null;         // 마지막 망치 착탄 결과 (스냅샷/검증용)
   var feverUntil = 0, feverCount = 0, feverBadgeShown = false, feverBadgeSec = -1;
+  var mainBgmFeverOn = false;        // 🎵 본게임 테마 BGM 피버 가속 상태
   var chillUntil = 0, chillCount = 0, feverDustAcc = 0;
   var shakeDangerFreeUntil = 0;
   var magnetLocks = [];          // 🧲 끌어당기는 짝꿍 쌍 — 0.7초 동안 서로 계속 잡아당겨 연쇄 합체까지 이어준다
@@ -1381,6 +1382,7 @@
     if (!ANIMAL_THEMES[themeId]) themeId = 'cat';
     var changed = themeId !== currentTheme;
     currentTheme = themeId;
+    if (Snd && Snd.mainBgmTheme) Snd.mainBgmTheme(currentTheme);   // 🎵 테마가 바뀌면 그 테마 전용 BGM 으로 즉시 전환
     unlockTheme(themeId, true);
     if (changed && !opts.keepDiscovered) {
       discovered.clear();
@@ -1697,7 +1699,6 @@
   function startGame() {
     if (!spritesReady) return;
     if (Snd) Snd.unlock();
-    if (Snd) Snd.bgmGameStart();
     pendingDrops = [];
     removeAllCats();
     particles = [];
@@ -1744,6 +1745,9 @@
     cooldown = 0.12;
     dragging = false; pointerId = null;
     setAnimalTheme(animalThemeForStage(activeStage()), { silent: true, keepDiscovered: true });
+    mainBgmFeverOn = false;
+    if (Snd && Snd.mainBgmFever) Snd.mainBgmFever(false);
+    if (Snd) Snd.bgmGameStart();            // 🎵 현재 테마 전용 BGM 시작 (게임오버 딕 해제)
     currentPick = randomSpawnPick();
     nextPick = randomSpawnPick();
     heldAppearT = time;
@@ -2622,6 +2626,8 @@
     showResultModal(isRecord);
     if (Snd) Snd.gameover();
     if (Snd) Snd.bgmGameOver();
+    mainBgmFeverOn = false;
+    if (Snd && Snd.mainBgmFever) Snd.mainBgmFever(false);
     vibrate([40, 60, 40]);
     refreshShakeUI();
     refreshDopaUI();
@@ -3708,6 +3714,8 @@
   function updateFever(dt) {
     var active = feverUntil > time;
     if (!active && feverUntil) { feverUntil = 0; }
+    // 🎵 피버 타임 — 현재 테마 BGM 이 끊기지 않고 템포 업 + 반짝이는 아르페지오 레이어로 변신
+    if (active !== mainBgmFeverOn) { mainBgmFeverOn = active; if (Snd && Snd.mainBgmFever) Snd.mainBgmFever(active); }
     if (active && state === 'playing') {
       // 황금 별가루가 유리통 안에 사르르
       feverDustAcc += dt;
@@ -5559,6 +5567,7 @@
       showBanner: function (n) { showStageBanner(clamp(n | 0, 1, STAGE_COUNT), false, false); return els.stageBannerUnlock ? els.stageBannerUnlock.textContent : ''; },
       specialConfig: function (s) { return specialConfig(s == null ? activeStage() : s); },
       setTheme: function (id) { setAnimalTheme(id, {}); return currentTheme; },
+      setFever: function (sec) { feverUntil = (+sec > 0) ? time + (+sec) : 0; return +Math.max(0, feverUntil - time).toFixed(2); },
       spawn: function (level, x, y) {
         var c = addCat(clamp(level | 0, 1, LEVELS), x, y == null ? geo.y0 + 60 : y, { drop: true });
         if (state === 'playing') discover(c.level);

@@ -417,121 +417,953 @@
       bell(notes[i] * 2, t + i * 0.16, 0.2, 0.04, 0.5);
     }
   }
+  /* ============================================================
+     🎵 BGM ENGINE — 테마·단계별 전용 Web Audio 루프
+     · 본게임 7테마 : main-cat / main-dog / main-bunny / main-bear / main-fox / main-dino / main-sweet
+     · 짝맞추기 3단계: match-easy / match-normal / match-hard
+     · 뿅망치 3단계  : whack-easy / whack-normal / whack-hard  (+ 피버 가속·아르페지오 레이어)
+     모두 SFX 와 같은 master 버스로 나가므로 🔊 음소거 · 🎵 BGM 토글이 그대로 연동된다.
+     #bgm <audio> 는 Web Audio 미지원 환경 폴백으로만 남긴다 → 두 소리가 겹치는 일 없음.
+     ============================================================ */
+  var HAS_WA = !!(window.AudioContext || window.webkitAudioContext);
 
-  /* ---------------- BGM — cute bakery loop (HTMLAudioElement) ---------------- */
-  var BGM_VOL = 0.32;        // gentle default volume so merge / combo SFX stay crisp
-  var BGM_DUCK = 0.10;       // lowered level while the game-over modal is up
-  var BGM_FADE_STEP = 0.012; // volume step per tick (~1.1s soft fade-in from 0)
-  var BGM_TICK = 40;
-  var bgmEl = null;
   var bgmOn = true;
-  var bgmWanted = false;     // the game is in a state that wants music
-  var bgmDucked = false;
-  var bgmFadeTimer = null;
+  var bgmEl = null;
+  var mainWanted = false;      // 본게임이 BGM 을 원하는 상태 (startGame ~ )
+  var mainDucked = false;      // 게임오버 결과 카드 위에서 살짝 낮춤
+  var mainTheme = 'cat';       // 현재 본게임 테마 id
+  var mainFever = false;
+  var modalKind = null;        // null | 'match' | 'whack'
+  var modalDiff = '';
+  var modalDucked = false;
+  var modalFever = false;
+  var hiddenPaused = false;    // 탭이 숨겨진 동안 잠시 멈춤
+  var resumeTimer = 0;
 
-  function bgmTarget() { return bgmDucked ? BGM_DUCK : BGM_VOL; }
-
-  function bgmStopFade() {
-    if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+  var bgm = {
+    active: false,             // 트랙이 물려 있음 (재생 의사 포함)
+    kind: null,                // 'main' | 'match' | 'whack'
+    trackId: null,
+    def: null,
+    step: 0,
+    nextTime: 0,
+    timer: 0,
+    bus: null,
+    buses: 0,
+    ducked: false,
+    fever: false,
+    startedAt: 0,
+    switches: 0,
+    notes: 0,
+    lastNoteAt: 0,
+    history: []
+  };
+  var bgmAnalyser = null, bgmProbeBuf = null;
+  function ensureProbe() {
+    if (bgmAnalyser || !ctx || !master) return;
+    try {
+      bgmAnalyser = ctx.createAnalyser(); bgmAnalyser.fftSize = 256;
+      master.connect(bgmAnalyser);
+      bgmProbeBuf = new Float32Array(bgmAnalyser.fftSize);
+    } catch (e) { bgmAnalyser = null; bgmProbeBuf = null; }
+  }
+  function bgmLevel() {
+    if (!ctx || !bgmAnalyser || !bgmProbeBuf) return 0;
+    try {
+      bgmAnalyser.getFloatTimeDomainData(bgmProbeBuf);
+      var s = 0;
+      for (var i = 0; i < bgmProbeBuf.length; i++) s += bgmProbeBuf[i] * bgmProbeBuf[i];
+      return +Math.sqrt(s / bgmProbeBuf.length).toFixed(5);
+    } catch (e) { return 0; }
   }
 
-  function bgmFadeTo(target, onDone) {
+  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* ---------------- synth primitives (트랙 bus 로 출력) ---------------- */
+  function o1(bus, type, f, t0, dur, peak, attack, f1, detune) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(20, f), t0);
+    if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    if (detune) o.detune.setValueAtTime(detune, t0);
+    var a = Math.max(0.002, attack || 0.006);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(bus);
+    o.start(t0); o.stop(t0 + dur + 0.04);
+  }
+
+  function eNoise(bus, t0, dur, peak, cutoff, type) {
+    if (!noiseBuf) return;
+    var s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    var f = ctx.createBiquadFilter();
+    f.type = type || 'lowpass'; f.frequency.value = cutoff || 900; f.Q.value = 0.7;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(bus);
+    s.start(t0); s.stop(t0 + dur + 0.03);
+  }
+
+  var INST = {
+    /* 마림바 — 따뜻한 나무 말렛 (배이커리/카페) */
+    marimba: function (bus, f, t, dur, vel) {
+      var p = 0.17 * vel;
+      o1(bus, 'sine', f, t, dur, p, 0.005);
+      o1(bus, 'sine', f * 2, t, dur * 0.5, p * 0.24, 0.004);
+      o1(bus, 'triangle', f * 4, t, Math.min(0.05, dur * 0.3), p * 0.15, 0.002);
+    },
+    /* 뮤직박스 / 글로켄슈필 — 반짝이는 오르골 벨 */
+    bell: function (bus, f, t, dur, vel) {
+      var p = 0.115 * vel;
+      o1(bus, 'sine', f, t, dur, p, 0.004);
+      o1(bus, 'sine', f * 2.01, t, dur * 0.6, p * 0.3, 0.003);
+      o1(bus, 'sine', f * 3.0, t, dur * 0.3, p * 0.12, 0.002);
+    },
+    /* 칼림바 — 통통 튀는 엄지 피아노 */
+    kalimba: function (bus, f, t, dur, vel) {
+      var p = 0.14 * vel;
+      o1(bus, 'sine', f, t, dur, p, 0.004);
+      o1(bus, 'triangle', f * 3, t, Math.min(0.06, dur * 0.3), p * 0.26, 0.002);
+      o1(bus, 'sine', f * 2, t, dur * 0.35, p * 0.18, 0.003);
+    },
+    /* 피치카토 / 나일론 플럭 */
+    pluck: function (bus, f, t, dur, vel) {
+      var p = 0.16 * vel, d = Math.min(dur, 0.26);
+      o1(bus, 'triangle', f, t, d, p, 0.003, f * 0.995);
+      o1(bus, 'sine', f * 2, t, d * 0.5, p * 0.3, 0.002);
+    },
+    /* 일렉트릭 피아노 (재즈 EP) */
+    ep: function (bus, f, t, dur, vel) {
+      var p = 0.125 * vel, d = Math.min(dur, 1.4);
+      o1(bus, 'sine', f, t, d, p, 0.008);
+      o1(bus, 'triangle', f * 2, t, d * 0.6, p * 0.22, 0.006);
+      o1(bus, 'sine', f * 1.003, t, d, p * 0.4, 0.012);
+    },
+    /* 부드러운 플루트 */
+    flute: function (bus, f, t, dur, vel) {
+      var p = 0.105 * vel, d = Math.min(dur, 1.2);
+      o1(bus, 'sine', f, t, d, p, 0.03);
+      o1(bus, 'triangle', f * 2, t, d * 0.8, p * 0.12, 0.04);
+    },
+    /* 칩튠 스퀘어 리드 */
+    chip: function (bus, f, t, dur, vel) {
+      var p = 0.046 * vel, d = Math.min(dur, 0.22);
+      o1(bus, 'square', f, t, d, p, 0.004);
+      o1(bus, 'triangle', f, t, d, p * 0.9, 0.004);
+    },
+    /* 아케이드 신스 소우 (로우패스) */
+    saw: function (bus, f, t, dur, vel) {
+      var p = 0.045 * vel, d = Math.min(dur, 0.2);
+      var o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(6000, f * 5 + 600), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(p, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(lp); lp.connect(g); g.connect(bus); o.start(t); o.stop(t + d + 0.03);
+    },
+    /* 은은한 패드 화음 */
+    pad: function (bus, f, t, dur, vel) {
+      var p = 0.034 * vel, d = Math.min(dur, 2.4);
+      o1(bus, 'triangle', f, t, d, p, 0.09);
+      o1(bus, 'sine', f * 1.004, t, d, p * 0.8, 0.12);
+      o1(bus, 'sine', f * 0.5, t, d, p * 0.5, 0.1);
+    },
+    /* 짧은 화음 스탭 */
+    stab: function (bus, f, t, dur, vel) {
+      var p = 0.05 * vel, d = Math.min(dur, 0.2);
+      o1(bus, 'triangle', f, t, d, p, 0.004);
+      o1(bus, 'sine', f * 2, t, d * 0.6, p * 0.25, 0.003);
+    }
+  };
+
+  function bassNote(bus, tone, f, t, dur, vel) {
+    var d = Math.min(dur, 0.9);
+    if (tone === 'saw') {
+      var p = 0.19 * vel;
+      var o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(p, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(lp); lp.connect(g); g.connect(bus); o.start(t); o.stop(t + d + 0.03);
+      o1(bus, 'sine', f, t, d, p * 0.8, 0.005);
+    } else if (tone === 'chip') {
+      var p2 = 0.17 * vel;
+      o1(bus, 'square', f, t, d, p2 * 0.45, 0.004);
+      o1(bus, 'triangle', f, t, d, p2, 0.004);
+      o1(bus, 'sine', f, t, d, p2 * 0.8, 0.004);
+    } else {
+      var p3 = 0.22 * vel;
+      o1(bus, 'sine', f, t, d, p3, 0.006);
+      o1(bus, 'triangle', f, t, d * 0.8, p3 * 0.42, 0.005);
+      o1(bus, 'sine', f * 2, t, d * 0.35, p3 * 0.12, 0.004);
+    }
+  }
+
+  function drum(bus, kind, t, vel) {
+    if (kind === 'kick') {
+      o1(bus, 'sine', 150, t, 0.16, 0.34 * vel, 0.003, 46);
+    } else if (kind === 'snare') {
+      eNoise(bus, t, 0.09, 0.13 * vel, 1900, 'bandpass');
+      o1(bus, 'triangle', 230, t, 0.07, 0.08 * vel, 0.002, 150);
+    } else if (kind === 'hat') {
+      eNoise(bus, t, 0.035, 0.055 * vel, 7200, 'highpass');
+    } else if (kind === 'ohat') {
+      eNoise(bus, t, 0.1, 0.05 * vel, 7600, 'highpass');
+    } else if (kind === 'shaker') {
+      eNoise(bus, t, 0.05, 0.05 * vel, 5200, 'highpass');
+    } else if (kind === 'clap') {
+      eNoise(bus, t, 0.02, 0.09 * vel, 1500, 'bandpass');
+      eNoise(bus, t + 0.018, 0.03, 0.07 * vel, 1600, 'bandpass');
+    } else if (kind === 'tok') {
+      o1(bus, 'triangle', 1050, t, 0.045, 0.07 * vel, 0.002, 820);
+    } else if (kind === 'rim') {
+      o1(bus, 'triangle', 1700, t, 0.03, 0.055 * vel, 0.002, 1200);
+    } else if (kind === 'brush') {
+      eNoise(bus, t, 0.14, 0.035 * vel, 3000, 'bandpass');
+    }
+  }
+
+  /* ---------------- pattern builders ---------------- */
+  function melody(bars, spb) {
+    spb = spb || 16;
+    var out = [];
+    for (var b = 0; b < bars.length; b++) {
+      for (var i = 0; i < bars[b].length; i++) {
+        var e = bars[b][i];
+        out.push([b * spb + e[0], e[1], e[2], e[3]]);
+      }
+    }
+    return out;
+  }
+  function bassBars(roots, spb, pat) {
+    var out = [];
+    for (var b = 0; b < roots.length; b++) {
+      for (var i = 0; i < pat.length; i++) {
+        out.push([b * spb + pat[i][0], roots[b] + pat[i][1], pat[i][2], pat[i][3]]);
+      }
+    }
+    return out;
+  }
+  function chordBars(chords, spb, pat) {
+    var out = [];
+    for (var b = 0; b < chords.length; b++) {
+      for (var i = 0; i < pat.length; i++) {
+        out.push([b * spb + pat[i][0], pat[i][1], chords[b], pat[i][2]]);
+      }
+    }
+    return out;
+  }
+  function percBars(nBars, spb, evs) {
+    var out = [];
+    for (var b = 0; b < nBars; b++) {
+      for (var i = 0; i < evs.length; i++) out.push([evs[i][0], b * spb + evs[i][1], evs[i][2]]);
+    }
+    return out;
+  }
+  /* 화음 톤 순환 아르페지오 — pattern 값: k = chord 인덱스 + 3×옥타브 */
+  function cycleEvents(chords, spb, gap, pattern, add, vHi, vLo) {
+    var out = [], n = 0;
+    for (var b = 0; b < chords.length; b++) {
+      var ch = chords[b];
+      for (var s = 0; s < spb; s += gap) {
+        var k = pattern[n % pattern.length];
+        var idx = k % ch.length, oct = Math.floor(k / ch.length) * 12;
+        out.push([b * spb + s, ch[idx] + add + oct, 1, (n % 2 === 0) ? vHi : vLo]);
+        n++;
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     TRACK DEFINITIONS
+     ============================================================ */
+
+  /* ---------- 🐱 main-cat — 모찌 베이커리 (F major · 100 BPM · 마림바 + 패드) ---------- */
+  var CH_CAT = [[65, 69, 72], [62, 65, 69], [58, 62, 65], [60, 64, 67]];
+  var T_MAIN_CAT = {
+    id: 'main-cat', kind: 'main', tag: 'cat', name: '모찌 베이커리', nameEn: 'Mochi Bakery', keyName: 'F major',
+    bpm: 100, feverBoost: 1.14, stepsPerBar: 16, loopSteps: 64, gain: 0.9,
+    bars: CH_CAT, inst: { lead: 'marimba', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 69, 2.5, .95], [2, 72, 1.5, .8], [4, 77, 2, .95], [6, 76, 1.5, .82], [8, 77, 2.2, 1], [10, 72, 1.5, .8], [12, 69, 1.8, .86], [14, 72, 1.5, .82]],
+      [[0, 69, 2.5, .95], [2, 74, 1.5, .8], [4, 77, 2, .95], [6, 76, 1.5, .82], [8, 74, 2.2, 1], [10, 77, 1.5, .8], [12, 69, 1.8, .86], [14, 74, 1.5, .82]],
+      [[0, 70, 2.5, .95], [2, 74, 1.5, .8], [4, 77, 2, .95], [6, 79, 1.5, .86], [8, 77, 2.2, 1], [10, 74, 1.5, .8], [12, 70, 1.8, .86], [14, 74, 1.5, .82]],
+      [[0, 67, 2.5, .95], [2, 72, 1.5, .8], [4, 76, 2, .95], [6, 74, 1.5, .82], [8, 72, 2.2, 1], [10, 76, 1.5, .86], [12, 79, 1.8, .9], [14, 76, 1.5, .82]]
+    ]),
+    bass: bassBars([41, 38, 46, 48], 16, [[0, 0, 3, .9], [8, 7, 2, .7], [12, 0, 1.6, .75]]),
+    chord: chordBars(CH_CAT, 16, [[0, 12, .5]]),
+    perc: percBars(4, 16, [['shaker', 2, .42], ['shaker', 6, .42], ['shaker', 10, .42], ['shaker', 14, .42], ['tok', 4, .5], ['tok', 12, .5]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [0, 1, 2, 1], dur: .32, vel: .8 }
+  };
+
+  /* ---------- 🐶 main-dog — 강아지 산책 (G major · 124 BPM · 피치카토 플럭 + 클랩) ---------- */
+  var CH_DOG = [[67, 71, 74], [64, 67, 71], [60, 64, 67], [62, 66, 69]];
+  var T_MAIN_DOG = {
+    id: 'main-dog', kind: 'main', tag: 'dog', name: '강아지 산책', nameEn: 'Puppy Stroll', keyName: 'G major',
+    bpm: 124, feverBoost: 1.13, stepsPerBar: 16, loopSteps: 64, gain: 0.9,
+    bars: CH_DOG, inst: { lead: 'pluck', chord: 'stab', bass: 'warm' },
+    lead: melody([
+      [[0, 74, 1.5, .95], [2, 79, 1.2, .85], [3, 79, 1, .6], [4, 76, 1.5, .9], [6, 74, 1.5, .8], [8, 71, 1.5, .9], [10, 74, 1.5, .8], [12, 76, 1.5, .9], [14, 74, 1.2, .8]],
+      [[0, 76, 1.5, .95], [2, 79, 1.2, .85], [3, 79, 1, .6], [4, 76, 1.5, .9], [6, 71, 1.5, .8], [8, 76, 1.5, .9], [10, 74, 1.5, .8], [12, 71, 1.8, .85]],
+      [[0, 72, 1.5, .95], [2, 76, 1.2, .85], [4, 79, 1.5, .9], [6, 76, 1.5, .8], [8, 74, 1.5, .9], [10, 72, 1.5, .8], [12, 76, 1.5, .9], [14, 79, 1.2, .85]],
+      [[0, 74, 1.5, .95], [2, 78, 1.2, .85], [4, 81, 1.5, .95], [6, 78, 1.5, .8], [8, 76, 1.5, .9], [10, 74, 1.5, .8], [12, 69, 1.5, .85], [14, 74, 1.3, .85]]
+    ]),
+    bass: bassBars([43, 40, 48, 38], 16, [[0, 0, 1.6, .9], [4, 0, 1.4, .75], [6, 7, 1.2, .7], [8, 0, 1.6, .85], [12, 0, 1.4, .75], [14, 7, 1.2, .7]]),
+    chord: chordBars(CH_DOG, 16, [[2, 1, .5], [6, 1, .5], [10, 1, .5], [14, 1, .55]]),
+    perc: percBars(4, 16, [['clap', 4, .55], ['clap', 12, .55], ['tok', 2, .45], ['tok', 6, .45], ['tok', 10, .45], ['tok', 14, .45], ['hat', 0, .3], ['hat', 2, .3], ['hat', 4, .3], ['hat', 6, .3], ['hat', 8, .3], ['hat', 10, .3], ['hat', 12, .3], ['hat', 14, .3]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [1, 2, 0, 2], dur: .3, vel: .8 }
+  };
+
+  /* ---------- 🐰 main-bunny — 토끼 오르골 (A major · 138 BPM · 뮤직박스 벨) ---------- */
+  var CH_BUNNY = [[69, 73, 76], [66, 69, 73], [62, 66, 69], [64, 68, 71]];
+  var T_MAIN_BUNNY = {
+    id: 'main-bunny', kind: 'main', tag: 'bunny', name: '토끼 오르골', nameEn: 'Bunny Music Box', keyName: 'A major',
+    bpm: 138, feverBoost: 1.12, stepsPerBar: 16, loopSteps: 64, gain: 0.85,
+    bars: CH_BUNNY, inst: { lead: 'bell', arp: 'pluck', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 76, 1.5, .9], [1, 81, 1.2, .75], [2, 85, 1.5, .9], [4, 83, 1.5, .85], [6, 81, 1.5, .8], [8, 76, 1.5, .85], [10, 81, 1.5, .8], [12, 85, 1.5, .9], [14, 83, 1.5, .8]],
+      [[0, 78, 1.5, .9], [1, 81, 1.2, .75], [2, 85, 1.5, .9], [4, 83, 1.5, .85], [6, 81, 1.5, .8], [8, 78, 1.5, .85], [10, 81, 1.5, .8], [12, 85, 1.5, .9], [14, 81, 1.5, .8]],
+      [[0, 74, 1.5, .9], [2, 78, 1.5, .8], [4, 81, 1.5, .9], [6, 83, 1.5, .85], [8, 81, 1.5, .85], [10, 78, 1.5, .8], [12, 74, 1.5, .85], [14, 78, 1.5, .8]],
+      [[0, 76, 1.5, .9], [2, 80, 1.5, .82], [4, 83, 1.5, .9], [6, 81, 1.5, .85], [8, 80, 1.5, .85], [10, 76, 1.5, .8], [12, 71, 1.5, .85], [14, 76, 1.5, .85]]
+    ]),
+    arp: melody([
+      [[0, 69, 1, .55], [4, 73, 1, .5], [8, 76, 1, .55], [12, 81, 1, .5]],
+      [[0, 66, 1, .55], [4, 69, 1, .5], [8, 73, 1, .55], [12, 78, 1, .5]],
+      [[0, 62, 1, .55], [4, 66, 1, .5], [8, 69, 1, .55], [12, 74, 1, .5]],
+      [[0, 64, 1, .55], [4, 68, 1, .5], [8, 71, 1, .55], [12, 76, 1, .5]]
+    ]),
+    bass: bassBars([45, 42, 50, 40], 16, [[0, 0, 3, .85], [8, 7, 2, .62], [12, 0, 1.5, .62]]),
+    perc: percBars(4, 16, [['tok', 4, .3], ['tok', 12, .3], ['hat', 2, .22], ['hat', 6, .22], ['hat', 10, .22], ['hat', 14, .22]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [2, 1, 0, 1], dur: .3, vel: .8 }
+  };
+
+  /* ---------- 🐻 main-bear — 곰돌이 왈츠 (D major 3/4 · 96 BPM · 재즈 EP + 브러시) ---------- */
+  var CH_BEAR = [[62, 66, 69], [59, 62, 66], [62, 67, 71], [61, 64, 69]];
+  var T_MAIN_BEAR = {
+    id: 'main-bear', kind: 'main', tag: 'bear', name: '곰돌이 왈츠', nameEn: 'Bear Waltz', keyName: 'D major (3/4)',
+    bpm: 96, feverBoost: 1.15, stepsPerBar: 12, loopSteps: 48, gain: 0.92,
+    bars: CH_BEAR, inst: { lead: 'ep', chord: 'ep', bass: 'warm' },
+    lead: melody([
+      [[0, 66, 3, .9], [4, 69, 2, .8], [6, 74, 2, .85], [8, 78, 3, .95]],
+      [[0, 74, 3, .9], [4, 71, 2, .8], [6, 66, 2, .8], [8, 71, 3, .9]],
+      [[0, 67, 2.5, .85], [4, 71, 2, .8], [6, 74, 2, .85], [8, 79, 3, .95]],
+      [[0, 76, 3, .9], [4, 73, 2, .8], [6, 69, 2, .8], [8, 64, 3, .85]]
+    ], 12),
+    chord: chordBars(CH_BEAR, 12, [[4, 1.4, .5], [8, 1.4, .46]]),
+    bass: bassBars([38, 47, 43, 45], 12, [[0, 0, 2.6, .9], [4, 7, 2, .72], [8, 9, 2.2, .76]]),
+    perc: percBars(4, 12, [['brush', 4, .5], ['brush', 8, .45], ['hat', 0, .28]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [0, 2, 1, 2], dur: .34, vel: .78 }
+  };
+
+  /* ---------- 🦊 main-fox — 여우 보사노바 (F major · 112 BPM · 플루트 + 나일론 컴핑 + 셰이커) ---------- */
+  var CH_FOX = [[57, 60, 64, 65], [57, 60, 62, 65], [58, 62, 65, 67], [58, 60, 64, 67]];
+  var T_MAIN_FOX = {
+    id: 'main-fox', kind: 'main', tag: 'fox', name: '여우 보사노바', nameEn: 'Fox Bossa', keyName: 'F major (bossa)',
+    bpm: 112, feverBoost: 1.13, stepsPerBar: 16, loopSteps: 64, gain: 0.9,
+    bars: CH_FOX, inst: { lead: 'flute', chord: 'pluck', bass: 'warm' },
+    lead: melody([
+      [[0, 76, 3, .85], [4, 72, 2, .75], [8, 69, 2, .8], [12, 72, 2, .8], [14, 76, 1.5, .75]],
+      [[0, 74, 3, .85], [4, 69, 2, .75], [8, 65, 2, .8], [12, 69, 2, .8], [14, 72, 1.5, .75]],
+      [[0, 70, 3, .85], [4, 74, 2, .75], [8, 67, 2, .8], [12, 70, 2, .8], [14, 74, 1.5, .75]],
+      [[0, 72, 3, .85], [4, 76, 2, .75], [8, 67, 2, .8], [12, 76, 2, .8]]
+    ]),
+    chord: chordBars(CH_FOX, 16, [[0, 1.2, .5], [3, 1.2, .46], [6, 1.2, .5], [10, 1.2, .46], [13, 1.2, .5]]),
+    bass: bassBars([41, 38, 43, 48], 16, [[0, 0, 2.4, .9], [6, 7, 1.5, .7], [8, 0, 1.5, .75], [12, 7, 1.2, .68]]),
+    perc: percBars(4, 16, [['shaker', 0, .42], ['shaker', 2, .28], ['shaker', 4, .4], ['shaker', 6, .28], ['shaker', 8, .42], ['shaker', 10, .28], ['shaker', 12, .4], ['shaker', 14, .28], ['shaker', 3, .2], ['shaker', 7, .2], ['shaker', 11, .2], ['shaker', 15, .2]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [0, 1, 2, 3], dur: .32, vel: .75 }
+  };
+
+  /* ---------- 🦕 main-dino — 공룡 아케이드 (D minor · 142 BPM · 칩튠 스퀘어 + 칩 베이스) ---------- */
+  var CH_DINO = [[62, 65, 69], [58, 62, 65], [60, 65, 69], [60, 64, 67]];
+  var T_MAIN_DINO = {
+    id: 'main-dino', kind: 'main', tag: 'dino', name: '공룡 아케이드', nameEn: 'Dino Arcade', keyName: 'D minor',
+    bpm: 142, feverBoost: 1.12, stepsPerBar: 16, loopSteps: 64, gain: 0.85,
+    bars: CH_DINO, inst: { lead: 'chip', chord: 'stab', bass: 'chip' },
+    lead: melody([
+      [[0, 74, 1.2, .9], [2, 81, 1.2, .85], [4, 86, 1.2, .95], [5, 84, 1, .7], [6, 81, 1.2, .8], [8, 86, 1.2, .95], [9, 89, 1, .75], [10, 88, 1.2, .85], [12, 86, 1.5, .9], [14, 81, 1.2, .8]],
+      [[0, 70, 1.2, .9], [2, 77, 1.2, .85], [4, 82, 1.2, .95], [5, 81, 1, .7], [6, 77, 1.2, .8], [8, 82, 1.2, .95], [9, 86, 1, .75], [10, 84, 1.2, .85], [12, 82, 1.5, .9], [14, 77, 1.2, .8]],
+      [[0, 65, 1.2, .9], [2, 72, 1.2, .85], [4, 77, 1.2, .95], [5, 76, 1, .7], [6, 72, 1.2, .8], [8, 77, 1.2, .95], [9, 81, 1, .75], [10, 79, 1.2, .85], [12, 77, 1.5, .9], [14, 72, 1.2, .8]],
+      [[0, 72, 1.2, .9], [2, 79, 1.2, .85], [4, 84, 1.2, .95], [5, 82, 1, .7], [6, 79, 1.2, .8], [8, 84, 1.2, .95], [9, 88, 1, .75], [10, 86, 1.2, .85], [12, 84, 1.5, .9], [14, 79, 1.2, .8]]
+    ]),
+    bass: (function () {
+      var roots = [38, 46, 41, 48], out = [];
+      for (var b = 0; b < 4; b++) {
+        var r = roots[b], fifth = (b === 0) ? 45 : (b === 1 ? 53 : (b === 2 ? 48 : 55));
+        out.push([b * 16 + 0, r, 1.2, .85], [b * 16 + 2, r, 1.2, .7], [b * 16 + 4, r + 12, 1.2, .8], [b * 16 + 6, r, 1.2, .7],
+                 [b * 16 + 8, r, 1.2, .85], [b * 16 + 10, r + 12, 1.2, .8], [b * 16 + 12, r, 1.2, .75], [b * 16 + 14, fifth, 1.2, .72]);
+      }
+      return out;
+    })(),
+    perc: percBars(4, 16, [['kick', 0, .8], ['kick', 4, .65], ['kick', 8, .8], ['kick', 12, .65], ['snare', 4, .6], ['snare', 12, .6], ['hat', 2, .4], ['hat', 6, .4], ['hat', 10, .4], ['hat', 14, .4]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [0, 2, 1, 2], dur: .28, vel: .8 }
+  };
+
+  /* ---------- 🍰 main-sweet — 스위트 디저트 팝 (E♭ major · 128 BPM · 칼림바 + 디스코) ---------- */
+  var CH_SWEET = [[63, 67, 70], [60, 63, 67], [56, 60, 63], [58, 62, 65]];
+  var T_MAIN_SWEET = {
+    id: 'main-sweet', kind: 'main', tag: 'sweet', name: '스위트 디저트 팝', nameEn: 'Sweet Dessert Pop', keyName: 'E-flat major',
+    bpm: 128, feverBoost: 1.13, stepsPerBar: 16, loopSteps: 64, gain: 0.88,
+    bars: CH_SWEET, inst: { lead: 'kalimba', chord: 'stab', bass: 'warm' },
+    lead: melody([
+      [[0, 70, 1.5, .95], [2, 75, 1.2, .85], [4, 79, 1.5, .95], [6, 77, 1.2, .82], [8, 75, 1.5, .9], [10, 79, 1.2, .85], [12, 84, 1.5, .95], [14, 82, 1.2, .82]],
+      [[0, 72, 1.5, .95], [2, 75, 1.2, .85], [4, 79, 1.5, .95], [6, 77, 1.2, .82], [8, 75, 1.5, .9], [10, 72, 1.2, .85], [12, 67, 1.5, .88], [14, 72, 1.2, .82]],
+      [[0, 68, 1.5, .95], [2, 72, 1.2, .85], [4, 75, 1.5, .95], [6, 79, 1.2, .82], [8, 77, 1.5, .9], [10, 75, 1.2, .85], [12, 72, 1.5, .88], [14, 68, 1.2, .82]],
+      [[0, 70, 1.5, .95], [2, 74, 1.2, .85], [4, 77, 1.5, .95], [6, 75, 1.2, .82], [8, 74, 1.5, .9], [10, 77, 1.2, .85], [12, 82, 1.5, .95], [14, 77, 1.2, .82]]
+    ]),
+    bass: (function () {
+      var roots = [39, 36, 44, 46], out = [];
+      for (var b = 0; b < 4; b++) {
+        var r = roots[b];
+        for (var s = 0; s < 16; s += 2) {
+          var oct = (s % 4 === 2) ? 12 : 0;
+          out.push([b * 16 + s, r + oct, 1.4, (s % 4 === 0) ? .85 : .68]);
+        }
+      }
+      return out;
+    })(),
+    chord: chordBars(CH_SWEET, 16, [[6, 1, .5], [14, 1, .5]]),
+    perc: percBars(4, 16, [['kick', 0, .82], ['kick', 4, .72], ['kick', 8, .82], ['kick', 12, .72], ['clap', 4, .55], ['clap', 12, .55], ['ohat', 2, .42], ['ohat', 6, .42], ['ohat', 10, .42], ['ohat', 14, .42]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [1, 2, 0, 2], dur: .3, vel: .8 }
+  };
+
+  /* ---------- 🃏 match — 차분하고 집중되는 퍼즐 BGM 3종 ---------- */
+  var CH_M_EASY = [[60, 64, 67], [57, 60, 64], [57, 60, 65], [59, 62, 67]];
+  var T_MATCH_EASY = {
+    id: 'match-easy', kind: 'match', tag: 'easy', name: '퍼즐 · 새벽 창가', nameEn: 'Puzzle · Dawn Window', keyName: 'C major',
+    bpm: 84, feverBoost: 1, stepsPerBar: 16, loopSteps: 64, gain: 0.8,
+    bars: CH_M_EASY, inst: { lead: 'ep', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 76, 3, .8], [4, 79, 2, .7], [8, 76, 2, .72], [12, 74, 3, .75]],
+      [[0, 72, 3, .8], [4, 76, 2, .7], [8, 72, 2, .72], [12, 69, 3, .75]],
+      [[0, 72, 3, .8], [4, 77, 2, .7], [8, 81, 2, .72], [12, 79, 3, .78]],
+      [[0, 79, 3, .8], [4, 76, 2, .7], [8, 74, 2, .72], [12, 72, 3, .75]]
+    ]),
+    bass: bassBars([48, 45, 41, 43], 16, [[0, 0, 4, .8], [8, 7, 2, .6], [12, 12, 2, .55]]),
+    chord: chordBars(CH_M_EASY, 16, [[0, 14, .42]]),
+    perc: percBars(4, 16, [['shaker', 4, .22], ['shaker', 12, .22]]),
+    fever: null
+  };
+
+  var CH_M_NORMAL = [[62, 66, 69], [59, 62, 66], [62, 67, 71], [61, 64, 69]];
+  var T_MATCH_NORMAL = {
+    id: 'match-normal', kind: 'match', tag: 'normal', name: '퍼즐 · 창가의 오후', nameEn: 'Puzzle · Afternoon Window', keyName: 'D major',
+    bpm: 94, feverBoost: 1, stepsPerBar: 16, loopSteps: 64, gain: 0.8,
+    bars: CH_M_NORMAL, inst: { lead: 'kalimba', arp: 'kalimba', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 78, 2, .85], [4, 81, 2, .75], [8, 78, 2, .78], [12, 74, 3, .8]],
+      [[0, 74, 2, .85], [4, 78, 2, .75], [8, 74, 2, .78], [12, 71, 3, .8]],
+      [[0, 71, 2, .85], [4, 74, 2, .75], [8, 79, 2, .75], [12, 78, 3, .8]],
+      [[0, 76, 2, .85], [4, 73, 2, .75], [8, 69, 3, .78], [12, 76, 3, .8]]
+    ]),
+    arp: cycleEvents(CH_M_NORMAL, 16, 2, [0, 1, 2, 1], 12, .58, .46),
+    bass: bassBars([38, 47, 43, 45], 16, [[0, 0, 3.4, .82], [8, 7, 2.4, .62]]),
+    chord: chordBars(CH_M_NORMAL, 16, [[0, 14, .4]]),
+    perc: percBars(4, 16, [['rim', 4, .28], ['rim', 12, .28], ['shaker', 2, .2], ['shaker', 6, .2], ['shaker', 10, .2], ['shaker', 14, .2]]),
+    fever: null
+  };
+
+  var CH_M_HARD = [[57, 60, 64], [57, 60, 65], [57, 62, 65], [56, 59, 64]];
+  var T_MATCH_HARD = {
+    id: 'match-hard', kind: 'match', tag: 'hard', name: '퍼즐 · 집중 모드', nameEn: 'Puzzle · Focus Mode', keyName: 'A minor',
+    bpm: 104, feverBoost: 1, stepsPerBar: 16, loopSteps: 64, gain: 0.8,
+    bars: CH_M_HARD, inst: { lead: 'ep', arp: 'marimba', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 76, 3, .85], [4, 72, 2, .75], [8, 76, 2, .78], [12, 79, 3, .82]],
+      [[0, 77, 3, .85], [4, 72, 2, .75], [8, 77, 2, .78], [12, 76, 3, .8]],
+      [[0, 74, 3, .85], [4, 77, 2, .75], [8, 74, 2, .78], [12, 69, 3, .8]],
+      [[0, 71, 3, .85], [4, 76, 2, .75], [8, 74, 2, .78], [12, 71, 3, .8]]
+    ]),
+    arp: cycleEvents(CH_M_HARD, 16, 2, [0, 1, 2, 1], 0, .55, .44),
+    bass: bassBars([45, 41, 38, 40], 16, [[0, 0, 1.6, .8], [4, 0, 1.6, .64], [8, 0, 1.6, .74], [12, 7, 1.6, .64]]),
+    chord: chordBars(CH_M_HARD, 16, [[0, 14, .38]]),
+    perc: percBars(4, 16, [['shaker', 2, .24], ['shaker', 6, .24], ['shaker', 10, .24], ['shaker', 14, .24], ['tok', 4, .26], ['tok', 12, .26]]),
+    fever: null
+  };
+
+  /* ---------- 🔨 whack — 뿅망치 3단계 전용 BGM (+ 피버 가속) ---------- */
+  var CH_W_EASY = [[60, 64, 67], [57, 60, 64], [57, 60, 65], [59, 62, 67]];
+  var T_WHACK_EASY = {
+    id: 'whack-easy', kind: 'whack', tag: 'easy', name: '뿅망치 · 베이커리 카페', nameEn: 'Whack · Bakery Café', keyName: 'C major',
+    bpm: 116, feverBoost: 1.15, stepsPerBar: 16, loopSteps: 64, gain: 0.9,
+    bars: CH_W_EASY, inst: { lead: 'marimba', chord: 'pad', bass: 'warm' },
+    lead: melody([
+      [[0, 67, 1.5, .95], [2, 72, 1.2, .82], [4, 76, 1.5, .95], [6, 72, 1.2, .82], [8, 74, 1.5, .9], [10, 76, 1.2, .85], [12, 79, 1.5, .95], [14, 76, 1.2, .8]],
+      [[0, 69, 1.5, .95], [2, 72, 1.2, .82], [4, 76, 1.5, .95], [6, 72, 1.2, .82], [8, 74, 1.2, .88], [10, 72, 1.2, .82], [12, 69, 1.5, .88], [14, 72, 1.2, .8]],
+      [[0, 69, 1.5, .95], [2, 72, 1.2, .82], [4, 77, 1.5, .95], [6, 76, 1.2, .85], [8, 74, 1.2, .88], [10, 72, 1.2, .82], [12, 69, 1.5, .88], [14, 72, 1.2, .8]],
+      [[0, 71, 1.5, .95], [2, 74, 1.2, .82], [4, 79, 1.5, .95], [6, 74, 1.2, .82], [8, 76, 1.2, .88], [10, 74, 1.2, .82], [12, 71, 1.5, .88], [14, 67, 1.2, .85]]
+    ]),
+    bass: bassBars([48, 45, 41, 43], 16, [[0, 0, 2.5, .85], [6, 7, 1.2, .6], [8, 0, 1.5, .75], [12, 7, 1.2, .6], [14, 0, 1.2, .65]]),
+    chord: chordBars(CH_W_EASY, 16, [[0, 10, .42]]),
+    perc: percBars(4, 16, [['shaker', 2, .42], ['shaker', 6, .42], ['shaker', 10, .42], ['shaker', 14, .42], ['tok', 4, .5], ['tok', 12, .5]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [0, 1, 2, 1], dur: .3, vel: .85 }
+  };
+
+  var CH_W_NORMAL = [[67, 71, 74], [64, 67, 71], [60, 64, 67], [62, 66, 69]];
+  var T_WHACK_NORMAL = {
+    id: 'whack-normal', kind: 'whack', tag: 'normal', name: '뿅망치 · 피치카토 팝', nameEn: 'Whack · Pizzicato Pop', keyName: 'G major',
+    bpm: 134, feverBoost: 1.14, stepsPerBar: 16, loopSteps: 64, gain: 0.88,
+    bars: CH_W_NORMAL, inst: { lead: 'chip', chord: 'pluck', bass: 'chip' },
+    lead: melody([
+      [[0, 71, 1, .9], [2, 74, 1, .85], [4, 79, 1.2, .95], [5, 74, .8, .65], [6, 76, 1, .85], [8, 74, 1, .88], [10, 71, 1, .85], [12, 74, 1, .85], [14, 79, 1, .9]],
+      [[0, 71, 1, .9], [2, 76, 1, .85], [4, 79, 1.2, .95], [5, 76, .8, .65], [6, 78, 1, .85], [8, 76, 1, .88], [10, 71, 1, .85], [12, 76, 1, .85], [14, 79, 1, .9]],
+      [[0, 72, 1, .9], [2, 76, 1, .85], [4, 79, 1.2, .95], [5, 76, .8, .65], [6, 78, 1, .85], [8, 79, 1, .88], [10, 76, 1, .85], [12, 72, 1, .85], [14, 76, 1, .9]],
+      [[0, 74, 1, .9], [2, 78, 1, .85], [4, 81, 1.2, .95], [5, 78, .8, .65], [6, 79, 1, .85], [8, 81, 1, .88], [10, 78, 1, .85], [12, 74, 1, .85], [14, 69, 1, .88]]
+    ]),
+    chord: chordBars(CH_W_NORMAL, 16, [[2, .9, .5], [6, .9, .5], [10, .9, .5], [14, .9, .52]]),
+    bass: (function () {
+      var roots = [43, 40, 48, 38], out = [];
+      for (var b = 0; b < 4; b++) {
+        var r = roots[b];
+        var seq = [r, r, r + 12, r, r, r + 12, r, r + 7];
+        for (var i = 0; i < 8; i++) out.push([b * 16 + i * 2, seq[i], 1.2, (i % 2 === 0) ? .82 : .68]);
+      }
+      return out;
+    })(),
+    perc: percBars(4, 16, [['hat', 0, .36], ['hat', 2, .3], ['hat', 4, .36], ['hat', 6, .3], ['hat', 8, .36], ['hat', 10, .3], ['hat', 12, .36], ['hat', 14, .3], ['tok', 4, .45], ['tok', 12, .45], ['kick', 0, .5], ['kick', 8, .5]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [1, 2, 0, 2], dur: .28, vel: .85 }
+  };
+
+  var CH_W_HARD = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [57, 60, 64]];
+  var T_WHACK_HARD = {
+    id: 'whack-hard', kind: 'whack', tag: 'hard', name: '뿅망치 · 아케이드 추격', nameEn: 'Whack · Arcade Chase', keyName: 'A minor',
+    bpm: 154, feverBoost: 1.12, stepsPerBar: 16, loopSteps: 64, gain: 0.88,
+    bars: CH_W_HARD, inst: { lead: 'saw', chord: 'stab', bass: 'saw' },
+    lead: cycleEvents(CH_W_HARD, 16, 1, [0, 1, 2, 3, 1, 2, 3, 2], 12, .82, .58),
+    bass: (function () {
+      var roots = [45, 41, 43, 45], out = [];
+      for (var b = 0; b < 4; b++) {
+        var r = roots[b];
+        var seq = [r, r, r + 12, r, r, r + 12, r, r + 7];
+        for (var i = 0; i < 8; i++) out.push([b * 16 + i * 2, seq[i], 1.1, (i % 2 === 0) ? .85 : .68]);
+      }
+      return out;
+    })(),
+    perc: percBars(4, 16, [['kick', 0, .85], ['kick', 4, .7], ['kick', 8, .85], ['kick', 12, .7], ['snare', 4, .62], ['snare', 12, .62], ['hat', 2, .45], ['hat', 6, .45], ['hat', 10, .45], ['hat', 14, .45]]),
+    fever: { inst: 'bell', add: 24, every: 2, seq: [2, 1, 0, 1], dur: .26, vel: .85 }
+  };
+
+  var TRACK_LIST = [T_MAIN_CAT, T_MAIN_DOG, T_MAIN_BUNNY, T_MAIN_BEAR, T_MAIN_FOX, T_MAIN_DINO, T_MAIN_SWEET,
+                    T_MATCH_EASY, T_MATCH_NORMAL, T_MATCH_HARD,
+                    T_WHACK_EASY, T_WHACK_NORMAL, T_WHACK_HARD];
+  var TRACKS = {};
+  (function () {
+    for (var i = 0; i < TRACK_LIST.length; i++) TRACKS[TRACK_LIST[i].id] = TRACK_LIST[i];
+  })();
+
+  /* step → events 인덱스 (트랙당 1회) */
+  function indexDef(def) {
+    if (def._idx) return def._idx;
+    var idx = { lead: {}, arp: {}, bass: {}, chord: {}, perc: {} };
+    var i, k, e;
+    for (i = 0; def.lead && i < def.lead.length; i++) { e = def.lead[i]; (idx.lead[e[0]] || (idx.lead[e[0]] = [])).push(e); }
+    for (i = 0; def.arp && i < def.arp.length; i++) { e = def.arp[i]; (idx.arp[e[0]] || (idx.arp[e[0]] = [])).push(e); }
+    for (i = 0; def.bass && i < def.bass.length; i++) { e = def.bass[i]; (idx.bass[e[0]] || (idx.bass[e[0]] = [])).push(e); }
+    for (i = 0; def.chord && i < def.chord.length; i++) { e = def.chord[i]; (idx.chord[e[0]] || (idx.chord[e[0]] = [])).push(e); }
+    for (i = 0; def.perc && i < def.perc.length; i++) { e = def.perc[i]; (idx.perc[e[1]] || (idx.perc[e[1]] = [])).push(e); }
+    def._idx = idx;
+    return idx;
+  }
+
+  /* ---------------- scheduler ---------------- */
+  function bgmStepLen() {
+    var d = bgm.def;
+    if (!d) return 0.15;
+    var bpm = d.bpm * ((bgm.fever && d.feverBoost) ? d.feverBoost : 1);
+    return 60 / bpm / 4;                 // 16분음표 1칸
+  }
+
+  function scheduleStep(step, t) {
+    var def = bgm.def, bus = bgm.bus;
+    if (!def || !bus) return;
+    var sd = bgmStepLen();
+    var spb = def.stepsPerBar;
+    var bar = Math.floor(step / spb), s = step - bar * spb;
+    var chord = def.bars[bar] || def.bars[0];
+    var idx = indexDef(def);
+    var arr, i, n, e;
+
+    arr = idx.lead[step];
+    if (arr) for (i = 0; i < arr.length; i++) { e = arr[i]; INST[def.inst.lead](bus, midiHz(e[1]), t, e[2] * sd, e[3]); }
+    arr = idx.arp[step];
+    if (arr) for (i = 0; i < arr.length; i++) { e = arr[i]; INST[def.inst.arp](bus, midiHz(e[1]), t, e[2] * sd, e[3]); }
+    arr = idx.bass[step];
+    if (arr) for (i = 0; i < arr.length; i++) { e = arr[i]; bassNote(bus, def.inst.bass, midiHz(e[1]), t, e[2] * sd, e[3]); }
+    arr = idx.chord[step];
+    if (arr) for (i = 0; i < arr.length; i++) {
+      e = arr[i];
+      for (n = 0; n < e[2].length; n++) INST[def.inst.chord](bus, midiHz(e[2][n]), t + n * 0.012, e[1] * sd, e[3]);
+    }
+    arr = idx.perc[step];
+    if (arr) for (i = 0; i < arr.length; i++) drum(bus, arr[i][0], t, arr[i][2]);
+    bgm.notes += 1; bgm.lastNoteAt = t;
+
+    /* 🔥 피버 레이어 — 반짝이는 고음 아르페지오 + 화음 */
+    if (bgm.fever && def.fever) {
+      var fv = def.fever;
+      if (s % fv.every === 0) {
+        var k = fv.seq[((s / fv.every) | 0) % fv.seq.length];
+        INST[fv.inst](bus, midiHz(chord[k % chord.length] + fv.add), t, fv.dur, fv.vel);
+      }
+      if (s === 0) {
+        for (n = 0; n < chord.length; n++) INST[fv.inst](bus, midiHz(chord[n] + fv.add - 12), t + n * 0.02, fv.dur * 1.5, fv.vel * 0.7);
+      }
+    }
+  }
+
+  function bgmTick() {
+    if (!bgm.active || !bgm.def || !ctx) return;
+    if (!bgmOn || hiddenPaused) return;
+    if (ctx.state !== 'running' || muted) { bgm.nextTime = ctx.currentTime + 0.05; return; }
+    var now = ctx.currentTime;
+    if (bgm.nextTime < now - 0.06) bgm.nextTime = now + 0.03;
+    var guard = 0;
+    while (bgm.nextTime < now + 0.14 && guard < 24) {
+      scheduleStep(bgm.step, bgm.nextTime);
+      bgm.step = (bgm.step + 1) % bgm.def.loopSteps;
+      bgm.nextTime += bgmStepLen();
+      guard++;
+    }
+  }
+  function startBgmLoop() { if (!bgm.timer) bgm.timer = setInterval(bgmTick, 25); }
+  function stopBgmLoop() { if (bgm.timer) { clearInterval(bgm.timer); bgm.timer = 0; } }
+
+  function busTarget(def) {
+    if (!def) return 0.0001;
+    var g = def.gain * (bgm.ducked ? 0.34 : 1);
+    if (!bgmOn || hiddenPaused) return 0.0001;
+    return g;
+  }
+  function fadeBus(bus, target, seconds) {
+    if (!bus) return;
+    try {
+      var now = ctx.currentTime;
+      var cur = Math.max(0.0001, bus.gain.value);
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(cur, now);
+      bus.gain.linearRampToValueAtTime(Math.max(0.0001, target), now + (seconds || 0.1));
+    } catch (e) { try { bus.gain.value = target; } catch (e2) {} }
+  }
+  function killBus(bus, delayMs) {
+    if (!bus) return;
+    var old = bus;
+    setTimeout(function () {
+      try { old.gain.value = 0; old.disconnect(); } catch (e) {}
+      bgm.buses = Math.max(0, bgm.buses - 1);
+    }, delayMs || 240);
+  }
+
+  function loadTrack(id, opts) {
+    opts = opts || {};
+    var def = TRACKS[id];
+    if (!def || !ensure()) return false;
+    if (ctx.state === 'suspended') {
+      var pr = ctx.resume();
+      if (pr && pr.catch) pr.catch(function () {});
+    }
+    var old = bgm.bus;
+    if (old) { fadeBus(old, 0.0001, 0.12); killBus(old, 240); }
+    var bus = ctx.createGain();
+    bus.gain.value = 0.0001;
+    bus.connect(master);
+    bgm.buses += 1;
+    bgm.def = def; bgm.trackId = id; bgm.kind = def.kind;
+    bgm.bus = bus;
+    bgm.step = 0;
+    bgm.fever = !!opts.fever;
+    bgm.ducked = !!opts.ducked;
+    bgm.active = true;
+    bgm.startedAt = ctx.currentTime;
+    bgm.nextTime = ctx.currentTime + 0.06;
+    bgm.notes = 0; bgm.lastNoteAt = 0;
+    bgm.switches += 1;
+    ensureProbe();
+    bgm.history.push(id);
+    if (bgm.history.length > 16) bgm.history.shift();
+    fadeBus(bus, busTarget(def), 0.09);
+    startBgmLoop();
+    return true;
+  }
+
+  function stopTrack() {
+    stopBgmLoop();
+    if (bgm.bus) { fadeBus(bgm.bus, 0.0001, 0.1); killBus(bgm.bus, 220); bgm.bus = null; }
+    bgm.active = false; bgm.kind = null; bgm.trackId = null; bgm.def = null; bgm.step = 0;
+    bgm.fever = false; bgm.ducked = false;
+  }
+
+  function applyBgmDuck(ducked) {
+    bgm.ducked = !!ducked;
+    if (bgm.bus && bgm.def) fadeBus(bgm.bus, busTarget(bgm.def), 0.15);
+  }
+
+  /* ---------------- high-level routing ---------------- */
+  function mainTrackId(theme) { return TRACKS['main-' + theme] ? ('main-' + theme) : 'main-cat'; }
+
+  function startMainNow() {
+    if (!HAS_WA || modalKind || !mainWanted) return false;
+    return loadTrack(mainTrackId(mainTheme), { fever: mainFever, ducked: mainDucked });
+  }
+
+  function bgmGameStart() {
+    mainWanted = true; mainDucked = false; mainFever = false;
+    if (!HAS_WA) { elBgmGameStart(); return; }
+    if (modalKind) return;                 // 모달 BGM 이 끝나면 그때 본게임 곡으로 복귀
+    ensure(); unlock();
+    startMainNow();
+  }
+
+  function bgmGameOver() {
+    mainDucked = true;
+    if (!HAS_WA) { elBgmGameOver(); return; }
+    if (modalKind) return;
+    if (bgm.active && bgm.kind === 'main') applyBgmDuck(true);
+  }
+
+  function mainBgmTheme(themeId) {
+    if (!TRACKS['main-' + themeId]) themeId = 'cat';
+    var changed = themeId !== mainTheme;
+    mainTheme = themeId;
+    if (!HAS_WA || !changed) return mainTheme;
+    if (bgmOn && mainWanted && !modalKind && bgm.active && bgm.kind === 'main') {
+      ensure();
+      loadTrack(mainTrackId(mainTheme), { fever: mainFever, ducked: mainDucked });
+    }
+    return mainTheme;
+  }
+
+  function mainBgmFever(on) {
+    mainFever = !!on;
+    if (bgm.active && bgm.kind === 'main') bgm.fever = mainFever;
+    return mainFever;
+  }
+
+  function whackBgmStart(diff) {
+    if (!TRACKS['whack-' + diff]) diff = 'normal';
+    modalKind = 'whack'; modalDiff = diff; modalFever = false; modalDucked = false;
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = 0; }
+    if (!HAS_WA) return null;
+    ensure(); unlock();
+    loadTrack('whack-' + diff, { fever: false, ducked: false });
+    return 'whack-' + diff;
+  }
+  function whackBgmFever(on) {
+    modalFever = !!on;
+    if (bgm.active && bgm.kind === 'whack') bgm.fever = modalFever;
+    return bgm.fever;
+  }
+  function whackBgmDuck(on) {
+    modalDucked = !!on;
+    if (bgm.active && bgm.kind === 'whack') applyBgmDuck(modalDucked);
+    return modalDucked;
+  }
+  function whackBgmStop() {
+    if (modalKind !== 'whack') return false;
+    modalKind = null; modalDiff = ''; modalFever = false; modalDucked = false;
+    if (!HAS_WA) { elBgmResume(); return true; }
+    stopTrack();
+    scheduleMainResume();
+    return true;
+  }
+
+  function matchBgmStart(diff) {
+    if (!TRACKS['match-' + diff]) diff = 'easy';
+    modalKind = 'match'; modalDiff = diff; modalFever = false; modalDucked = false;
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = 0; }
+    if (!HAS_WA) return null;
+    ensure(); unlock();
+    loadTrack('match-' + diff, { fever: false, ducked: false });
+    return 'match-' + diff;
+  }
+  function matchBgmFever(on) {
+    modalFever = !!on;
+    if (bgm.active && bgm.kind === 'match') bgm.fever = modalFever;
+    return bgm.fever;
+  }
+  function matchBgmDuck(on) {
+    modalDucked = !!on;
+    if (bgm.active && bgm.kind === 'match') applyBgmDuck(modalDucked);
+    return modalDucked;
+  }
+  function matchBgmStop() {
+    if (modalKind !== 'match') return false;
+    modalKind = null; modalDiff = ''; modalFever = false; modalDucked = false;
+    if (!HAS_WA) { elBgmResume(); return true; }
+    stopTrack();
+    scheduleMainResume();
+    return true;
+  }
+
+  function scheduleMainResume() {
+    if (resumeTimer) clearTimeout(resumeTimer);
+    if (!mainWanted || !bgmOn) { resumeTimer = 0; return; }
+    resumeTimer = setTimeout(function () {
+      resumeTimer = 0;
+      if (!modalKind && mainWanted && bgmOn) startMainNow();
+    }, 45);
+  }
+
+  /* ---------------- toggle / pause / state ---------------- */
+  function setBgmOn(on) {
+    bgmOn = !!on;
+    if (!HAS_WA) { elSetBgmOn(bgmOn); return; }
+    if (!bgmOn) {
+      stopBgmLoop();
+      if (bgm.bus) fadeBus(bgm.bus, 0.0001, 0.08);
+      return;
+    }
+    ensure(); unlock();
+    if (modalKind) {
+      var want = (modalKind === 'whack' ? 'whack-' : 'match-') + (modalDiff || (modalKind === 'whack' ? 'normal' : 'easy'));
+      if (!bgm.active || bgm.trackId !== want) loadTrack(want, { fever: modalFever, ducked: modalDucked });
+      else { bgm.nextTime = ctx.currentTime + 0.04; startBgmLoop(); fadeBus(bgm.bus, busTarget(bgm.def), 0.08); }
+    } else if (mainWanted) {
+      if (!bgm.active || bgm.kind !== 'main') startMainNow();
+      else { bgm.nextTime = ctx.currentTime + 0.04; startBgmLoop(); fadeBus(bgm.bus, busTarget(bgm.def), 0.08); }
+    }
+  }
+
+  function bgmPause() {
+    if (!HAS_WA) { elBgmPause(); return; }
+    hiddenPaused = true;
+    stopBgmLoop();
+    if (bgm.bus) fadeBus(bgm.bus, 0.0001, 0.06);
+  }
+  function bgmResume() {
+    if (!HAS_WA) { elBgmResume(); return; }
+    hiddenPaused = false;
+    if (!bgm.active || !bgmOn) return;
+    if (ctx) bgm.nextTime = ctx.currentTime + 0.05;
+    if (bgm.bus) fadeBus(bgm.bus, busTarget(bgm.def), 0.1);
+    startBgmLoop();
+  }
+
+  function bgmPlaying() { return !!(bgm.active && bgmOn && !hiddenPaused && ctx && ctx.state === 'running'); }
+
+  function bgmState() {
+    var def = bgm.def;
+    var bpm = def ? def.bpm * ((bgm.fever && def.feverBoost) ? def.feverBoost : 1) : 0;
+    var sd = def ? 60 / (bpm || 60) / 4 : 0;
+    var dur = def ? +(def.loopSteps * sd).toFixed(2) : null;
+    var cur = (def && ctx) ? Math.max(0, ctx.currentTime - bgm.startedAt) : 0;
+    if (!HAS_WA) return elBgmState();
+    return {
+      ok: true, engine: 'webaudio',
+      on: bgmOn, wanted: mainWanted, ducked: bgm.ducked, paused: !bgmPlaying(),
+      volume: bgm.bus ? +bgm.bus.gain.value.toFixed(4) : 0,
+      target: +(bgm.active ? busTarget(def) : 0.0001).toFixed(4),
+      currentTime: +cur.toFixed(2), duration: dur, readyState: 4, loop: true,
+      src: 'synth:' + (bgm.trackId || 'none'), error: null,
+      active: !!bgm.active, kind: bgm.kind, trackId: bgm.trackId,
+      name: def ? def.name : null, nameEn: def ? def.nameEn : null, key: def ? def.keyName : null,
+      theme: mainTheme, diff: modalKind ? modalDiff : null,
+      bpm: +bpm.toFixed(1), baseBpm: def ? def.bpm : 0,
+      fever: !!bgm.fever, feverBoost: def ? (def.feverBoost || 1) : 1,
+      feverBpm: def ? +(def.bpm * (def.feverBoost || 1)).toFixed(1) : 0,
+      step: bgm.step, loopSteps: def ? def.loopSteps : 0, notes: bgm.notes,
+      lastNoteAge: (ctx && bgm.lastNoteAt) ? +(ctx.currentTime - bgm.lastNoteAt).toFixed(2) : null,
+      level: bgmLevel(),
+      switches: bgm.switches, activeTracks: bgm.buses, history: bgm.history.slice(-10),
+      modalKind: modalKind, mainWanted: mainWanted, mainDucked: mainDucked, mainFever: mainFever,
+      modalDucked: modalDucked, modalFever: modalFever,
+      hidden: hiddenPaused, muted: muted, ctxState: ctx ? ctx.state : 'none',
+      masterGain: master ? +master.gain.value.toFixed(3) : null,
+      elementPaused: bgmEl ? !!bgmEl.paused : null,
+      elementSrc: bgmEl ? (bgmEl.currentSrc || bgmEl.src || '') : ''
+    };
+  }
+
+  function bgmTracks() {
+    var out = [];
+    for (var i = 0; i < TRACK_LIST.length; i++) {
+      var d = TRACK_LIST[i];
+      out.push({ id: d.id, kind: d.kind, tag: d.tag, name: d.name, nameEn: d.nameEn, key: d.keyName, bpm: d.bpm, feverBoost: d.feverBoost || 1, gain: d.gain, bars: d.bars.length, stepsPerBar: d.stepsPerBar });
+    }
+    return out;
+  }
+
+  function initBgm(el, on) {
+    bgmEl = el || document.getElementById('bgm');
+    bgmOn = on !== false;
     if (!bgmEl) return;
-    bgmStopFade();
+    bgmEl.loop = true;
+    try { bgmEl.volume = 0; } catch (e) {}
+    if (HAS_WA) {
+      /* Web Audio 테마 BGM 을 쓰므로 mp3 엘리먼트는 재생하지 않는다 (이중 재생 0) */
+      try { bgmEl.preload = 'none'; bgmEl.pause(); } catch (e) {}
+      return;
+    }
+    elInitBgm(bgmEl, bgmOn);
+  }
+
+  /* ---------------- HTMLAudioElement 폴백 (Web Audio 미지원 환경 전용) ---------------- */
+  var BGM_VOL = 0.32, BGM_DUCK = 0.10, BGM_FADE_STEP = 0.012, BGM_TICK = 40;
+  var elFadeTimer = null, elWanted = false, elDucked = false;
+  function elTarget() { return elDucked ? BGM_DUCK : BGM_VOL; }
+  function elStopFade() { if (elFadeTimer) { clearInterval(elFadeTimer); elFadeTimer = null; } }
+  function elFadeTo(target, onDone) {
+    if (!bgmEl) return;
+    elStopFade();
     if (Math.abs(bgmEl.volume - target) < 0.002) {
       try { bgmEl.volume = target; } catch (e) {}
       if (onDone) onDone();
       return;
     }
-    bgmFadeTimer = setInterval(function () {
-      if (!bgmEl) { bgmStopFade(); return; }
+    elFadeTimer = setInterval(function () {
+      if (!bgmEl) { elStopFade(); return; }
       var v = bgmEl.volume;
       var next = v < target ? Math.min(target, v + BGM_FADE_STEP) : Math.max(target, v - BGM_FADE_STEP);
       try { bgmEl.volume = next; } catch (e) {}
-      if (next === target) {
-        bgmStopFade();
-        if (onDone) onDone();
-      }
+      if (next === target) { elStopFade(); if (onDone) onDone(); }
     }, BGM_TICK);
   }
-
-  function bgmPlay() {
+  function elPlay() {
     if (!bgmEl || !bgmOn) return;
-    bgmWanted = true;
+    elWanted = true;
     if (bgmEl.paused) {
       try { bgmEl.volume = 0; } catch (e) {}
       var p = bgmEl.play();
       if (p && p.catch) p.catch(function () {});
     }
-    bgmFadeTo(bgmTarget());
+    elFadeTo(elTarget());
   }
-
-  function initBgm(el, on) {
-    bgmEl = el || document.getElementById('bgm');
-    if (!bgmEl) return;
-    bgmEl.loop = true;
+  function elInitBgm(el, on) {
     bgmOn = on !== false;
-    try { bgmEl.volume = 0; } catch (e) {}
-    // safety: keep looping even if the loop attribute is ignored
-    bgmEl.addEventListener('ended', function () {
-      if (!bgmOn || !bgmWanted) return;
-      try { bgmEl.currentTime = 0; } catch (e) {}
-      var p = bgmEl.play();
+    el.addEventListener('ended', function () {
+      if (!bgmOn || !elWanted) return;
+      try { el.currentTime = 0; } catch (e) {}
+      var p = el.play();
       if (p && p.catch) p.catch(function () {});
     });
   }
-
-  function setBgmOn(on) {
-    bgmOn = !!on;
+  function elSetBgmOn(on) {
     if (!bgmEl) return;
-    if (bgmOn) {
-      bgmWanted = true;
-      if (bgmEl.paused) {
-        var p = bgmEl.play();
-        if (p && p.catch) p.catch(function () {});
-      }
-      bgmFadeTo(bgmTarget());
-    } else {
-      bgmWanted = false;
-      bgmFadeTo(0, function () { try { bgmEl.pause(); } catch (e) {} });
-    }
+    if (on) { elWanted = true; if (bgmEl.paused) { var p = bgmEl.play(); if (p && p.catch) p.catch(function () {}); } elFadeTo(elTarget()); }
+    else { elWanted = false; elFadeTo(0, function () { try { bgmEl.pause(); } catch (e) {} }); }
   }
-
-  function bgmGameStart() {
-    bgmDucked = false;
-    if (bgmOn) bgmPlay();
+  function elBgmGameStart() { elDucked = false; if (bgmOn) elPlay(); }
+  function elBgmGameOver() { elDucked = true; if (bgmEl && !bgmEl.paused) elFadeTo(BGM_DUCK); }
+  function elBgmPause() { if (!bgmEl) return; elStopFade(); if (!bgmEl.paused) { try { bgmEl.pause(); } catch (e) {} } }
+  function elBgmResume() {
+    if (!bgmEl || !bgmOn || !elWanted) return;
+    if (bgmEl.paused) { var p = bgmEl.play(); if (p && p.catch) p.catch(function () {}); }
+    elFadeTo(elTarget());
   }
-
-  function bgmGameOver() {
-    bgmDucked = true;
-    if (bgmEl && !bgmEl.paused) bgmFadeTo(BGM_DUCK);
-  }
-
-  function bgmPause() {
-    if (!bgmEl) return;
-    bgmStopFade();
-    if (!bgmEl.paused) { try { bgmEl.pause(); } catch (e) {} }
-  }
-
-  function bgmResume() {
-    if (!bgmEl || !bgmOn || !bgmWanted) return;
-    if (bgmEl.paused) {
-      var p = bgmEl.play();
-      if (p && p.catch) p.catch(function () {});
-    }
-    bgmFadeTo(bgmTarget());
-  }
-
-  function bgmState() {
+  function elBgmState() {
     if (!bgmEl) return { ok: false };
     return {
-      ok: true, on: bgmOn, wanted: bgmWanted, ducked: bgmDucked,
-      paused: bgmEl.paused, volume: +bgmEl.volume.toFixed(3), target: bgmTarget(),
+      ok: true, engine: 'element', on: bgmOn, wanted: elWanted, ducked: elDucked,
+      paused: bgmEl.paused, volume: +bgmEl.volume.toFixed(3), target: elTarget(),
       currentTime: +bgmEl.currentTime.toFixed(2),
       duration: isFinite(bgmEl.duration) ? +bgmEl.duration.toFixed(2) : null,
       readyState: bgmEl.readyState, loop: bgmEl.loop,
-      src: bgmEl.currentSrc || bgmEl.src,
-      error: bgmEl.error ? bgmEl.error.code : null
+      src: bgmEl.currentSrc || bgmEl.src, error: bgmEl.error ? bgmEl.error.code : null
     };
   }
 
@@ -573,6 +1405,18 @@
     bgmGameOver: bgmGameOver,
     bgmPause: bgmPause,
     bgmResume: bgmResume,
-    bgmState: bgmState
+    bgmState: bgmState,
+    bgmTracks: bgmTracks,
+    bgmLevel: bgmLevel,
+    mainBgmTheme: mainBgmTheme,
+    mainBgmFever: mainBgmFever,
+    whackBgmStart: whackBgmStart,
+    whackBgmFever: whackBgmFever,
+    whackBgmDuck: whackBgmDuck,
+    whackBgmStop: whackBgmStop,
+    matchBgmStart: matchBgmStart,
+    matchBgmFever: matchBgmFever,
+    matchBgmDuck: matchBgmDuck,
+    matchBgmStop: matchBgmStop
   };
 })();
