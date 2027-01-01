@@ -104,10 +104,19 @@ window.MochiAds = (function () {
      • admob  : window.MochiAdMob.showBanner(BANNER_AD_UNIT_ID) 브릿지 호출 (없으면 정직한 preview 폴백)
      • off    : 슬롯 완전 숨김
      ============================================================ */
+  /* Android 앱 래퍼(WebView)인지 — UA 의 MochiAndroid/ 버전 접미사 또는 앱 플래그로 판별 */
+  function isNativeApp() {
+    try {
+      return window.__MOCHI_APP__ === true || /MochiAndroid\//.test(navigator.userAgent || '');
+    } catch (e) { return false; }
+  }
   function initBanner() {
     var slot = document.getElementById('ad-banner-slot');
     if (!slot) return false;
     var mode = CONFIG.BANNER_AD_MODE || 'preview';
+    /* 앱에서는 하단 배너가 네이티브 AdMob AdView 로 WebView 아래에 따로 붙으므로
+       웹 미리보기 슬롯(46px)을 숨겨 이중 여백을 막는다. */
+    if (isNativeApp()) mode = 'off';
     slot.setAttribute('data-mode', mode);
     slot.classList.toggle('native', false);
     if (mode === 'off') {

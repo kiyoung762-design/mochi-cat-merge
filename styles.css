@@ -710,6 +710,43 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 }
 .skill-btn.ad .shake-count { display: none; }
 .skill-btn.pop { animation: stageBadgePop .5s cubic-bezier(.2, 1.6, .4, 1); }
+
+/* 🐾 흔들기 — 유리통 오른쪽 옆 플로팅 세로 탭 (2.1.0)
+   하단 드롭 영역·진화 도감·AdMob 하단 배너와 떨어진 오른쪽 가장자리(상단~중단)에 붙는다.
+   폭 46px로 유리통 오른쪽 프레임 위에만 살짝 겹쳐 드롭 터치 영역(유리통 내부) 침범을 최소화한다. */
+.stage .skill-btn.side {
+  position: absolute;
+  right: 0;
+  top: 19%;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 46px;
+  min-height: 74px;
+  padding: 8px 1px 9px;
+  border-radius: 16px 0 0 16px;
+  font-size: 10.5px;
+  letter-spacing: 0;
+  line-height: 1.12;
+  text-align: center;
+  white-space: normal;
+  word-break: normal;
+  line-break: strict;
+  box-shadow: -2px 3px 8px rgba(90, 50, 20, .26), inset 0 1px 0 rgba(255, 255, 255, .78);
+  touch-action: manipulation;
+}
+.stage .skill-btn.side:active:not([disabled]) {
+  transform: translateY(2px);
+  box-shadow: -1px 1px 4px rgba(90, 50, 20, .25), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.stage .skill-btn.side .skill-paw { font-size: 17px; line-height: 1; }
+.stage .skill-btn.side .skill-label { display: block; max-width: 44px; }
+.stage .skill-btn.side .skill-label:lang(ja), html[lang="ja"] .stage .skill-btn.side .skill-label { font-size: 10px; max-width: 44px; }
+.stage .skill-btn.side .shake-count { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
+.title-mode .skill-btn.side { opacity: 0; visibility: hidden; pointer-events: none; }
 .dex-progress { color: #a67642; }
 .dex-progress b { color: #6b3d17; font-weight: 400; }
 .dex-strip { display: flex; gap: 4px; justify-content: center; align-items: center; }
