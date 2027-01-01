@@ -108,7 +108,7 @@
   var CLEAR_BONUS = [20, 40, 70, 110, 160, 220, 300, 400, 520, 660, 850];
   var CLEAR_BONUS_CAP_RATIO = 0.20;
   // 📱 흔들기 스킬 — 스마트폰 흔들기(DeviceMotion)가 기본! 버튼은 보조/수동 폴백
-  var SHAKE_FREE_PER_RUN = 7;          // 무료 7회 (7→6→5→4→3→2→1→0), 8번째부터 📺 보상형 광고
+  var SHAKE_FREE_PER_RUN = 3;          // 무료 3회 (3→2→1→0), 4회째부터 📺 보상형 광고 1편 → 흔들기 +1회 (2.2.0 · 기영님 지시 "3회만해도 될듯")
   var SHAKE_STAGE_BONUS = 1;           // STAGE UP 마다 +1회
   var SHAKE_COOLDOWN = 1.5;
   var SHAKE_DUR = 1.05;
@@ -2291,8 +2291,9 @@
     var adMode = shakesLeft <= 0;
     els.shakeBtn.classList.toggle('ad', adMode);
     if (els.shakeIco) els.shakeIco.textContent = adMode ? '📺' : '📱';
-    if (els.shakeLabel) els.shakeLabel.textContent = adMode ? tr('shakeAd') : tr('shake');
-    if (els.shakeCount) els.shakeCount.textContent = String(Math.max(0, shakesLeft));
+    // 무료 남음: 흔들기 + 배지 3→2→1 / 소진: 📺 + '광고\n흔들기' 2줄 라벨 + AD 배지 (46px 플로팅 탭 폭 안에 들어오게)
+    if (els.shakeLabel) els.shakeLabel.textContent = adMode ? tr('shakeAdBtn') : tr('shake');
+    if (els.shakeCount) els.shakeCount.textContent = adMode ? tr('shakeAdBadge') : String(Math.max(0, shakesLeft));
     var disabled = state !== 'playing' || shakeCooldown > 0 || adBusy;
     els.shakeBtn.disabled = disabled;
     var label = adMode ? tr('shakeAd') : (tr('shake') + ' (' + Math.max(0, shakesLeft) + ')');
@@ -2375,7 +2376,10 @@
     requestShake('motion', motionDir);
   }
 
-  // 무료 7회 → 8번째부터 보상형 광고 모달 → 완료 시 즉시 흔들기
+  // 무료 3회 → 4회째부터 흔들기 버튼 탭 1회당 보상형 광고 1편 → 시청 완료(true) 시에만 흔들기 +1회 즉시 실행
+  //  · Android 앱(2.2.0+): window.MochiNativeAd.showRewardedShake() → AdMob rewarded_shake_extra → window.__onMochiRewardedShake(true|false)
+  //  · 웹 브라우저: MochiAds 미리보기 모달(3초) → 완료 시 +1회 (기존 데모 흐름)
+  //  · 취소·실패·미로드(false): 안내 토스트만 띄우고 흔들기 실행 안 함. 광고 중 중복 탭은 adBusy 로 차단
   function requestShake(source, dir) {
     if (state !== 'playing' || adBusy || adsPaused) return false;
     if (shakeCooldown > 0) return false;
@@ -2386,10 +2390,15 @@
       refreshShakeUI();
       return true;
     }
+    // 무료 소진 후: 폰을 그냥 흔드는 동작(DeviceMotion)은 광고를 띄우지 않는다 — 광고는 사용자가 버튼을 눌렀을 때만
+    if (source === 'motion') {
+      showToast(tr('shakeAdHint'));
+      return false;
+    }
     var ads = window.MochiAds;
-    if (!ads || typeof ads.showRewardedAd !== 'function') return false;
+    if (!ads || typeof ads.showRewardedAd !== 'function') { showToast(tr('shakeAdFail')); return false; }
     adBusy = true;
-    adsPaused = true;                      // 광고 중에는 게임 일시정지
+    adsPaused = true;                      // 광고 중에는 게임 시간·물리 정지
     shakeStats.ads++;
     refreshShakeUI();
     ads.showRewardedAd(function onReward() {
@@ -2399,9 +2408,10 @@
       shakeStats.adShakes++;
       performShake(dir);
       refreshShakeUI();
-    }, function onClose() {
+    }, function onClose(ok) {
       adBusy = false;
       adsPaused = false;
+      if (!ok) showToast(tr('shakeAdFail'));  // 취소·실패·미로드 — 흔들기 실행 안 함
       refreshShakeUI();
     });
     return true;
@@ -5458,6 +5468,11 @@
           maxStageEver: maxStageEver, forcedStage: forcedStage, bgStage: bgShownStage,
           stageClearLock: stageClearLock, clearPending: clearQueue.length, clearBonus: clearBonusTotal, grandMaster: grandMaster,
           shakesLeft: shakesLeft, shakesTotal: shakesTotal, shakeCooldown: +shakeCooldown.toFixed(2), shakeAnimT: +shakeAnimT.toFixed(2), adBusy: adBusy, adsPaused: adsPaused,
+          shakeFreeMax: SHAKE_FREE_PER_RUN, shakeAdMode: shakesLeft <= 0, shakeAdWaiting: adBusy && adsPaused,
+          shakeBtnClass: els.shakeBtn ? els.shakeBtn.className : '', shakeBtnDisabled: !!(els.shakeBtn && els.shakeBtn.disabled),
+          shakeIcoText: els.shakeIco ? els.shakeIco.textContent : '', shakeLabelText: els.shakeLabel ? els.shakeLabel.textContent : '',
+          shakeCountText: els.shakeCount ? els.shakeCount.textContent : '', shakeAria: els.shakeBtn ? (els.shakeBtn.getAttribute('aria-label') || '') : '',
+          toastText: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
           shakeDangerFree: +Math.max(0, shakeDangerFreeUntil - time).toFixed(2),
           shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
           shakeDir: shakeDir, shakeDirName: shakeDir > 0 ? 'right' : 'left', shakeSide: shakeSide,

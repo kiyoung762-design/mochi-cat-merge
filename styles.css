@@ -708,7 +708,13 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
   box-shadow: 0 1px 2px rgba(120, 30, 60, .35), inset 0 1px 0 rgba(255, 255, 255, .4);
   font-variant-numeric: tabular-nums;
 }
-.skill-btn.ad .shake-count { display: none; }
+/* 무료 소진(광고 모드) — 배지가 숫자 대신 'AD' 로 바뀐다 (높이·모양 유지, 노란 배지 + 남색 글씨) */
+.skill-btn.ad .shake-count {
+  display: inline-grid;
+  background: #ffd76e; color: #26328e;
+  font-weight: 800; font-size: 9px; letter-spacing: .03em; padding: 0 4px;
+  box-shadow: 0 1px 2px rgba(20, 28, 90, .35), inset 0 1px 0 rgba(255, 255, 255, .55);
+}
 .skill-btn.pop { animation: stageBadgePop .5s cubic-bezier(.2, 1.6, .4, 1); }
 
 /* 🐾 흔들기 — 유리통 오른쪽 옆 플로팅 세로 탭 (2.1.0)
@@ -743,7 +749,7 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
   box-shadow: -1px 1px 4px rgba(90, 50, 20, .25), inset 0 1px 0 rgba(255, 255, 255, .6);
 }
 .stage .skill-btn.side .skill-paw { font-size: 17px; line-height: 1; }
-.stage .skill-btn.side .skill-label { display: block; max-width: 44px; }
+.stage .skill-btn.side .skill-label { display: block; max-width: 44px; white-space: pre-line; }
 .stage .skill-btn.side .skill-label:lang(ja), html[lang="ja"] .stage .skill-btn.side .skill-label { font-size: 10px; max-width: 44px; }
 .stage .skill-btn.side .shake-count { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
 .title-mode .skill-btn.side { opacity: 0; visibility: hidden; pointer-events: none; }

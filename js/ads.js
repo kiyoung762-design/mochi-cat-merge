@@ -3,26 +3,28 @@
    ------------------------------------------------------------
    • 웹(GitHub Pages)에서는 자체 안내 프리뷰 모달(3초, 스킵 불가)로
      보상형 광고 흐름을 그대로 검증한다. (타사 브랜드 가짜 광고 없음)
-   • Google Play(AdMob) 출시 시:
-       1) CONFIG.REWARDED_AD_MODE = 'admob'
-       2) CONFIG.REWARDED_AD_UNIT_ID = 'ca-app-pub-.../...'
-       3) WebView 래퍼가 window.MochiAdMob = { showRewardedAd(unitId) } 를 주입하고,
-          광고 종료 시 window.MochiAds._onNativeResult(true | false) 를 호출한다.
+   • Android 앱(2.2.0+, AdMob 보상형 rewarded_shake_extra):
+       1) WebView 래퍼가 window.MochiNativeAd = { showRewardedShake() } 를 주입
+       2) 웹은 showRewardedShake() 호출 → 네이티브가 보상형 광고 표시
+       3) 광고 종료 시 네이티브가 window.__onMochiRewardedShake(true | false) 호출
+          (true = 끝까지 시청해 보상 획득, false = 닫기·취소·실패·미로드)
+   • (레거시) window.MochiAdMob.showRewardedAd(unitId) 경로도 유지.
    • 게임 쪽 인터페이스는 단 하나:  MochiAds.showRewardedAd(onReward, onClose)
    ============================================================ */
 window.MochiAds = (function () {
   'use strict';
 
   var CONFIG = {
-    REWARDED_AD_MODE: 'preview',   // 'preview' (웹 체험용 미리보기) | 'admob' (Google Play 래퍼)
-    REWARDED_AD_UNIT_ID: '',       // AdMob 보상형 광고 단위 ID (예: 'ca-app-pub-xxxx/yyyy')
+    REWARDED_AD_MODE: 'preview',   // 'preview' (웹 체험용 미리보기) | 'admob' (레거시 Google Play 래퍼)
+    REWARDED_AD_UNIT_ID: '',       // 레거시 AdMob 보상형 광고 단위 ID (실제 연동은 네이티브 MochiNativeAd 가 담당)
     BANNER_AD_MODE: 'preview',     // 'preview' (다온소프트 자체 한 줄 안내 슬롯) | 'admob' (네이티브 배너) | 'off' (완전 숨김)
     BANNER_AD_UNIT_ID: '',         // AdMob 배너 광고 단위 ID (네이티브 출시 시 여기만 교체)
     PREVIEW_SECONDS: 3,            // 웹 미리보기 재생 시간 (스킵 불가)
-    NATIVE_TIMEOUT_MS: 45000       // AdMob 응답 안전 타임아웃
+    NATIVE_TIMEOUT_MS: 120000      // 네이티브 AdMob 보상형 응답 안전 타임아웃 (광고 시청 + 로드 지연 여유)
   };
 
   var busy = false;
+  var nativeMode = '';             // '' | 'shake' (MochiNativeAd) | 'legacy' (MochiAdMob)
   var els = {};
   var rafId = 0;
   var startedAt = 0;
@@ -58,6 +60,7 @@ window.MochiAds = (function () {
     cancelAnimationFrame(rafId);
     rafId = 0;
     if (nativeTimer) { clearTimeout(nativeTimer); nativeTimer = 0; }
+    nativeMode = '';
     cache();
     if (els.overlay) {
       els.overlay.classList.remove('show');
@@ -89,6 +92,7 @@ window.MochiAds = (function () {
     cache();
     if (!els.overlay) return false;
     busy = true;
+    nativeMode = '';
     startedAt = performance.now();
     paintPreview(startedAt);
     els.overlay.classList.add('show');
@@ -109,6 +113,14 @@ window.MochiAds = (function () {
     try {
       return window.__MOCHI_APP__ === true || /MochiAndroid\//.test(navigator.userAgent || '');
     } catch (e) { return false; }
+  }
+  /* Android 앱(2.2.0+) 보상형 광고 브리지 — window.MochiNativeAd.showRewardedShake() */
+  function nativeShakeBridge() {
+    try {
+      var b = window.MochiNativeAd;
+      if (b && typeof b.showRewardedShake === 'function') return b;
+    } catch (e) {}
+    return null;
   }
   function initBanner() {
     var slot = document.getElementById('ad-banner-slot');
@@ -153,35 +165,69 @@ window.MochiAds = (function () {
     rewardCb = typeof onReward === 'function' ? onReward : null;
     closeCb = typeof onClose === 'function' ? onClose : null;
 
+    /* ① Android 앱(2.2.0+) — 네이티브 AdMob 보상형(rewarded_shake_extra)
+          MochiNativeAd.showRewardedShake() → 광고 종료 시 window.__onMochiRewardedShake(true | false) */
+    var shakeBridge = nativeShakeBridge();
+    if (shakeBridge) {
+      busy = true;
+      nativeMode = 'shake';
+      try {
+        shakeBridge.showRewardedShake();
+      } catch (e) {
+        finish(false);              // 브리지 호출 실패 → 취소/실패와 동일하게 처리(흔들기 실행 안 함)
+        return true;
+      }
+      nativeTimer = setTimeout(function () {
+        if (busy && nativeMode === 'shake') {
+          try { if (typeof shakeBridge.cancel === 'function') shakeBridge.cancel(); } catch (e) {}
+          finish(false);
+        }
+      }, CONFIG.NATIVE_TIMEOUT_MS);
+      return true;
+    }
+
+    /* ② (레거시) window.MochiAdMob.showRewardedAd(unitId) */
     if (CONFIG.REWARDED_AD_MODE === 'admob') {
       var bridge = window.MochiAdMob || window.AndroidRewardedAd || null;
       if (bridge && typeof bridge.showRewardedAd === 'function') {
         busy = true;
+        nativeMode = 'legacy';
         try {
           bridge.showRewardedAd(CONFIG.REWARDED_AD_UNIT_ID);
-          nativeTimer = setTimeout(function () { if (busy) { try { if (bridge.cancel) bridge.cancel(); } catch (e) {} finish(false); } }, CONFIG.NATIVE_TIMEOUT_MS);
+          nativeTimer = setTimeout(function () { if (busy && nativeMode === 'legacy') { try { if (bridge.cancel) bridge.cancel(); } catch (e) {} finish(false); } }, CONFIG.NATIVE_TIMEOUT_MS);
           return true;
         } catch (e) {
           busy = false;
+          nativeMode = '';
         }
       }
-      // 네이티브 브리지가 없는 일반 웹 브라우저 → 정직한 미리보기로 폴백
     }
 
+    /* ③ 앱 WebView 인데 보상형 브리지가 없는 경우(구버전 앱 등) — 가짜 미리보기 광고를 띄우지 않고 실패로 종료 */
+    if (isNativeApp()) {
+      finish(false);
+      return true;
+    }
+
+    /* ④ 웹 브라우저 — 다온소프트 자체 안내 미리보기(3초) */
     return openPreview();
   }
 
-  /* 네이티브(AdMob WebView 래퍼)가 광고 종료 후 호출하는 창구 */
+  /* 네이티브(AdMob WebView 래퍼)가 광고 종료 후 호출하는 창구 — window.__onMochiRewardedShake(true|false) */
   function onNativeResult(rewarded) {
-    if (!busy) return;
+    if (!busy || !nativeMode) return;   // 대기 중인 네이티브 광고가 없으면 무시(중복/지연 콜백 방어)
     finish(!!rewarded);
   }
+  function onRewardedShakeResult(rewarded) { onNativeResult(rewarded); }
+  window.__onMochiRewardedShake = onRewardedShakeResult;
+  window.onRewardedShakeResult = onRewardedShakeResult;   // 네이티브가 다른 이름으로 부르는 경우 대비
 
   return {
     CONFIG: CONFIG,
     showRewardedAd: showRewardedAd,
     initBanner: initBanner,
     isBusy: function () { return busy; },
+    isNativeRewardedPending: function () { return !!(busy && nativeMode === 'shake'); },
     _onNativeResult: onNativeResult,
     _previewSeconds: function () { return CONFIG.PREVIEW_SECONDS; }
   };
