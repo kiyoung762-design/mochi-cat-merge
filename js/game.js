@@ -415,6 +415,7 @@
   var resultActionBusy = false;   // 🎬 전면 광고(() 다시 하기/홈으로) 진행 중 중복 탭 방지
   var modalOpenId = null;            // 'dex' | 'daily' | null
   var matchOpen = false;             // 🃏 모찌 짝맞추기 미니게임 열림 — 열려 있는 동안 본판 일시정지
+  var miniOpen = false;              // 🎮 미니게임 선택 팝업 모달 열림 — 열려 있는 동안 본판 일시정지 (2027-01-02b)
   var toastTimerId = 0, shareFlashTimer = 0;
   var clearCardShown = false, clearCardTimer = 0, clearCardHideTimer = 0, clearCardTheme = '', clearCardInfo = null;
   var albumOpen = false, albumViewTheme = '';
@@ -1286,7 +1287,86 @@
     modalOpenId = null;
     refreshShakeUI();
   }
-  function uiPaused() { return modalOpenId != null || matchOpen || updateOpen; }
+  function uiPaused() { return modalOpenId != null || matchOpen || updateOpen || miniOpen; }
+
+  /* ============================================================
+     🎮 미니게임 선택 팝업 모달 (2027-01-02b)
+     유리통 오른쪽 옆 🎮 미니게임 플로팅 버튼 → 큰 카드 2장(🃏 짝맞추기 · 🔨 뿅망치)
+     열려 있는 동안 본판 일시정지(uiPaused) · 바깥 탭/✕/Esc로 닫으면 그 자리에서 재개
+     ============================================================ */
+  function readBestJson(key) {
+    try { var o = JSON.parse(lsGet(key, 'null')); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+  }
+  function mmss(ms) {
+    var s = Math.max(0, Math.floor((+ms || 0) / 1000));
+    return pad2(Math.floor(s / 60)) + ':' + pad2(s % 60);
+  }
+  function refreshMiniModal() {
+    // 🃏 짝맞추기 최고 기록 (별점 → 시도 → 시간 순 · 저장 키 mochi.matchBest)
+    if (els.miniMatchBest) {
+      var mb = readBestJson('mochi.matchBest'), best = null, bestKey = '';
+      var mDiffKeys = { easy: 'matchDiffEasy', normal: 'matchDiffNormal', hard: 'matchDiffHard' };
+      for (var k in mDiffKeys) {
+        if (!Object.prototype.hasOwnProperty.call(mDiffKeys, k)) continue;
+        var r = mb[k];
+        if (!r || !(r.stars >= 1)) continue;
+        if (!best || r.stars > best.stars || (r.stars === best.stars && ((r.attempts | 0) < (best.attempts | 0) || ((r.attempts | 0) === (best.attempts | 0) && (+r.timeMs || 0) < (+best.timeMs || 0))))) {
+          best = r; bestKey = k;
+        }
+      }
+      els.miniMatchBest.textContent = best
+        ? fmtT('miniBestMatchFmt', { s: Math.max(1, Math.min(3, best.stars | 0)), diff: tr(mDiffKeys[bestKey]), time: mmss(best.timeMs) })
+        : tr('miniNoBest');
+    }
+    // 🔨 뿅망치 최고 기록 (최고 점수 · 저장 키 mochi.whackBest)
+    if (els.miniWhackBest) {
+      var wb = readBestJson('mochi.whackBest'), wBest = null, wKey = '';
+      var wDiffKeys = { easy: 'whackDiffEasy', normal: 'whackDiffNormal', hard: 'whackDiffHard' };
+      for (var wk in wDiffKeys) {
+        if (!Object.prototype.hasOwnProperty.call(wDiffKeys, wk)) continue;
+        var w = wb[wk];
+        if (!w || !((+w.score || 0) > 0)) continue;
+        if (!wBest || (+w.score || 0) > (+wBest.score || 0)) { wBest = w; wKey = wk; }
+      }
+      els.miniWhackBest.textContent = wBest
+        ? fmtT('miniBestWhackFmt', { score: fmt(+wBest.score || 0), diff: tr(wDiffKeys[wKey]) })
+        : tr('miniNoBest');
+    }
+  }
+  function refreshMiniBtn() {
+    if (els.miniBtn) {
+      var label = tr('miniAria');
+      els.miniBtn.setAttribute('aria-label', label);
+      els.miniBtn.setAttribute('title', label);
+    }
+    if (els.miniCloseBtn) els.miniCloseBtn.setAttribute('aria-label', tr('close'));
+  }
+  function openMiniModal() {
+    if (!els.miniModal) return false;
+    if (matchOpen) return false;                 // 미니게임 진행 중에는 열지 않는다
+    if (modalOpenId) closeModal();
+    if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
+    miniOpen = true;
+    dragging = false;
+    pointerId = null;
+    refreshMiniModal();
+    els.miniModal.classList.add('show');
+    els.miniModal.setAttribute('aria-hidden', 'false');
+    if (Snd && Snd.unlock) Snd.unlock();
+    return true;
+  }
+  function closeMiniModal() {
+    if (!miniOpen) return false;
+    miniOpen = false;
+    if (els.miniModal) { els.miniModal.classList.remove('show'); els.miniModal.setAttribute('aria-hidden', 'true'); }
+    return true;
+  }
+  function onMiniPick(which) {
+    if (which !== 'match' && which !== 'whack') return;
+    closeMiniModal();
+    if (which === 'whack') { if (window.MochiWhack) window.MochiWhack.open(); }
+    else { if (window.MochiMatch) window.MochiMatch.open(); }
+  }
 
   // 🃏 모찌 짝맞추기 · 🔨 모찌 뿅망치 — 열고 닫을 때 본판 게임 일시정지/재개 (js/match.js·js/whack.js 가 mochi:match·mochi:whack 이벤트를 보낸다)
   function onMatchEvent(e) {
@@ -1295,6 +1375,7 @@
       dragging = false;
       pointerId = null;
       if (modalOpenId) closeModal();
+      if (miniOpen) closeMiniModal();
       if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
       if (Snd && Snd.unlock) Snd.unlock();
     }
@@ -1326,6 +1407,8 @@
     }
     refreshDexTitles();
     refreshShakeUI();
+    refreshMiniModal();
+    refreshMiniBtn();
     if (updateOpen) refreshUpdateGuideTexts();
     refreshMuteBtn();
     refreshBgmBtn();
@@ -1710,6 +1793,7 @@
   function startGame() {
     if (!spritesReady) return;
     if (Snd) Snd.unlock();
+    if (miniOpen) closeMiniModal();
     pendingDrops = [];
     removeAllCats();
     particles = [];
@@ -2419,7 +2503,7 @@
       var now = (window.performance && performance.now) ? performance.now() : Date.now();
       var delay = Math.max(0, 600 - (now - bootAtMs));                 // 진입 직후 0.6초 뒤
       setTimeout(function () {
-        if (updateOpen || matchOpen) return;
+        if (updateOpen || matchOpen || miniOpen) return;
         if (modalOpenId) closeModal();
         openUpdatePrompt(info);
       }, delay);
@@ -5410,6 +5494,10 @@
 
   function onKeyDown(e) {
     if (matchOpen) return;             // 🃏 짝맞추기 화면에서는 본판 키 조작 차단 (Esc 닫기는 match.js가 처리)
+    if (miniOpen) {                    // 🎮 미니게임 선택 팝업 모달 — Esc로 닫으면 그 자리에서 재개
+      if (e.key === 'Escape') { closeMiniModal(); e.preventDefault(); }
+      return;
+    }
     if (updateOpen) {
       if (e.key === 'Escape') { closeUpdateGuide(); e.preventDefault(); }
       return;
@@ -5483,6 +5571,15 @@
     els.shakeIco = document.getElementById('shakeIco');
     els.shakeLabel = document.getElementById('shakeLabel');
     els.shakeCount = document.getElementById('shakeCount');
+    // 🎮 미니게임 플로팅 버튼 + 큰 선택 팝업 모달 (2027-01-02b)
+    els.miniBtn = document.getElementById('miniBtn');
+    els.miniLabel = document.getElementById('miniLabel');
+    els.miniModal = document.getElementById('miniModal');
+    els.miniCloseBtn = document.getElementById('miniCloseBtn');
+    els.miniMatchBtn = document.getElementById('miniMatchBtn');
+    els.miniWhackBtn = document.getElementById('miniWhackBtn');
+    els.miniMatchBest = document.getElementById('miniMatchBest');
+    els.miniWhackBest = document.getElementById('miniWhackBest');
     els.feverBadge = document.getElementById('feverBadge');
     els.feverTime = document.getElementById('feverTime');
     els.comboBanner = document.getElementById('comboBanner');
@@ -5665,6 +5762,20 @@
     if (els.homeBtn) els.homeBtn.addEventListener('click', onHomeClick);
     if (els.shakeBtn) els.shakeBtn.addEventListener('click', onShakeClick);
     if (els.shakeBtn) els.shakeBtn.addEventListener('animationend', function (e) { if (e.animationName === 'shakeTapPop') this.classList.remove('tap-pop'); });
+    // 🎮 미니게임 플로팅 버튼 → 큰 선택 팝업 모달 (바깥 탭·✕·Esc로 닫기 · 카드 탭 → 해당 미니게임 바로 시작)
+    if (els.miniBtn) els.miniBtn.addEventListener('click', function () {
+      els.miniBtn.classList.remove('tap-pop');
+      void els.miniBtn.offsetWidth;
+      els.miniBtn.classList.add('tap-pop');
+      openMiniModal();
+    });
+    if (els.miniBtn) els.miniBtn.addEventListener('animationend', function (e) { if (e.animationName === 'shakeTapPop') this.classList.remove('tap-pop'); });
+    if (els.miniModal) els.miniModal.addEventListener('click', function (e) {
+      if (e.target === els.miniModal) { closeMiniModal(); return; }
+      var opt = e.target && e.target.closest ? e.target.closest('.mini-option') : null;
+      if (opt) onMiniPick(opt === els.miniWhackBtn || opt.id === 'miniWhackBtn' ? 'whack' : 'match');
+    });
+    if (els.miniCloseBtn) els.miniCloseBtn.addEventListener('click', function (e) { e.stopPropagation(); closeMiniModal(); });
     // ⬆️ 구버전 앱 업데이트 안내 모달 (배경 탭 · 닫기 · 업데이트 링크)
     if (els.updateModal) els.updateModal.addEventListener('click', function (e) { if (e.target === els.updateModal) closeUpdateGuide(); });
     if (els.updateCloseBtn) els.updateCloseBtn.addEventListener('click', function (e) { e.stopPropagation(); closeUpdateGuide(); });
@@ -5876,8 +5987,10 @@
           top5: { classic: top5.classic.slice(), ta: top5.ta.slice() },
           daily: { date: daily ? daily.date : '', quests: dailyQuestsFor(daily ? daily.date : todayKey()).map(function (q) { return { id: q.id, ico: q.ico, target: q.target, progress: Math.min(q.target, (daily.progress || {})[q.id] || 0), done: !!((daily.done || {})[q.id]), text: tr(q.key) }; }), allDone: dailyAllDone() },
           modalOpen: modalOpenId,
-          modalShown: { dex: !!(els.dexModal && els.dexModal.classList.contains('show')), daily: !!(els.dailyModal && els.dailyModal.classList.contains('show')) },
+          modalShown: { dex: !!(els.dexModal && els.dexModal.classList.contains('show')), daily: !!(els.dailyModal && els.dailyModal.classList.contains('show')), mini: !!(els.miniModal && els.miniModal.classList.contains('show')) },
           matchOpen: matchOpen,
+          miniOpen: miniOpen,
+          miniBestText: { match: els.miniMatchBest ? els.miniMatchBest.textContent : '', whack: els.miniWhackBest ? els.miniWhackBest.textContent : '' },
           match: (window.MochiMatch && window.MochiMatch.state) ? window.MochiMatch.state() : null,
           whack: (window.MochiWhack && window.MochiWhack.state) ? window.MochiWhack.state() : null,
           toast: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
@@ -6090,6 +6203,8 @@
       equipTitle: function (id) { return equipTitle(id); },
       openDex: function () { openModal('dex'); return modalOpenId; },
       openDaily: function () { openModal('daily'); return modalOpenId; },
+      openMini: function () { openMiniModal(); return miniOpen; },
+      closeMini: function () { closeMiniModal(); return miniOpen; },
       openMatch: function (d) { if (window.MochiMatch) window.MochiMatch.open(d); return matchOpen; },
       closeMatch: function () { if (window.MochiMatch) window.MochiMatch.close(); return matchOpen; },
       openWhack: function (d) { if (window.MochiWhack) window.MochiWhack.open(d); return matchOpen; },

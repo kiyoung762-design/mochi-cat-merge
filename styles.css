@@ -719,14 +719,23 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 }
 .skill-btn.pop { animation: stageBadgePop .5s cubic-bezier(.2, 1.6, .4, 1); }
 
-/* 🐾 흔들기 — 유리통 오른쪽 옆 플로팅 세로 탭 (2.1.0)
-   하단 드롭 영역·진화 도감·AdMob 하단 배너와 떨어진 오른쪽 가장자리(상단~중단)에 붙는다.
-   폭 46px로 유리통 오른쪽 프레임 위에만 살짝 겹쳐 드롭 터치 영역(유리통 내부) 침범을 최소화한다. */
-.stage .skill-btn.side {
+/* 🐾 흔들기 + 🎮 미니게임 — 유리통 오른쪽 옆 플로팅 세로 탭 묶음 (2.1.0 → 2027-01-02b)
+   하단 드롭 영역·진화 도감·AdMob 하단 배너·고양이 앞발 그랩(가로 44~59% 높이)과 떨어진
+   오른쪽 가장자리 위쪽에 위아래로 나란히 붙는다. 폭 46px로 유리통 오른쪽 프레임 위에만 살짝 겹쳐
+   드롭 터치 영역(유리통 내부) 침범을 최소화한다. */
+.stage .side-tabs {
   position: absolute;
   right: 0;
-  top: 19%;
+  top: 13%;
   z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  pointer-events: none;
+}
+.stage .side-tabs .skill-btn.side { position: relative; pointer-events: auto; }
+.stage .skill-btn.side {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -754,7 +763,23 @@ button:focus-visible { outline: 3px solid #ffb84d; outline-offset: 2px; }
 .stage .skill-btn.side .skill-label { display: block; max-width: 44px; white-space: pre-line; }
 .stage .skill-btn.side .skill-label:lang(ja), html[lang="ja"] .stage .skill-btn.side .skill-label { font-size: 10px; max-width: 44px; }
 .stage .skill-btn.side .shake-count { min-width: 18px; height: 18px; font-size: 11px; padding: 0 5px; }
+/* 🎮 미니게임 — 흔들기 바로 아래 보라색 젤리 탭 (우측 플로팅 · 한눈에 띄는 라벨) */
+.stage .skill-btn.side.mini-btn {
+  min-height: 46px;
+  padding: 6px 1px 7px;
+  gap: 2px;
+  font-size: 10.5px;
+  color: #3d2a78;
+  background: linear-gradient(180deg, #f3ecff 0%, #d9c8ff 52%, #ad93f2 100%);
+  box-shadow: -2px 3px 8px rgba(55, 35, 115, .26), inset 0 1px 0 rgba(255, 255, 255, .82);
+}
+.stage .skill-btn.side.mini-btn:active:not([disabled]) {
+  box-shadow: -1px 1px 4px rgba(55, 35, 115, .25), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.stage .skill-btn.side.mini-btn .skill-paw { font-size: 16px; }
+.stage .skill-btn.side.mini-btn .skill-label { max-width: 44px; font-weight: 700; letter-spacing: -.1px; }
 .title-mode .skill-btn.side { opacity: 0; visibility: hidden; pointer-events: none; }
+.title-mode .side-tabs .skill-btn.side { opacity: 0; visibility: hidden; pointer-events: none; }
 /* 탭할 때마다 또렷한 눌림 피드백 (성공·광고 대기·업데이트 안내 모두 동일) */
 .skill-btn.tap-pop { animation: shakeTapPop .36s cubic-bezier(.3, .7, .3, 1); }
 @keyframes shakeTapPop {
@@ -1707,18 +1732,6 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
    🃏 모찌 짝맞추기 — 클리어 동물 일러스트 7종 카드 미니게임
    ============================================================ */
 .dex-head-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.match-open-btn {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 8px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: inherit; letter-spacing: inherit; color: #7a2f55;
-  background: linear-gradient(180deg, #fff1f8 0%, #ffd6e9 55%, #ffb3d5 100%);
-  box-shadow: 0 1.5px 0 #d97ea9, 0 2px 5px rgba(120, 40, 80, .18), inset 0 1px 0 rgba(255, 255, 255, .8);
-  white-space: nowrap; transition: transform .12s, box-shadow .12s;
-}
-.match-open-btn:active { transform: translateY(1.5px); box-shadow: 0 0 0 #d97ea9, 0 1px 3px rgba(120, 40, 80, .2), inset 0 1px 0 rgba(255, 255, 255, .6); }
-@media (max-width: 350px) {
-  .match-open-btn [data-i18n] { display: none; }
-}
 
 .match-screen {
   position: absolute; inset: 0; z-index: 44;
@@ -2003,7 +2016,7 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .match-screen, .match-clear, .match-clear-card, .mcard-inner, .match-diff, .match-open-btn { transition: none !important; }
+  .match-screen, .match-clear, .match-clear-card, .mcard-inner, .match-diff { transition: none !important; }
   .mcard.matched, .mcard.matched .mcard-spark, .mcard.wrong, .match-banner.show, .match-clear-stars span.on, .mh-combo.hot b, .match-confetti i, .match-clear-best.new { animation: none !important; }
   .mcard.matched .mcard-spark { opacity: .9; }
   .match-banner.show { opacity: 1; transform: translate(-50%, -62%); }
@@ -2018,19 +2031,6 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 /* ============================================================
    🔨 모찌 뿅망치 — 3×3 베이커리 구멍 두더지 미니게임
    ============================================================ */
-.whack-open-btn {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 8px; border: 0; border-radius: 999px; cursor: pointer;
-  font: inherit; font-size: inherit; letter-spacing: inherit; color: #7a4310;
-  background: linear-gradient(180deg, #fff7da 0%, #ffe08a 55%, #ffbe4d 100%);
-  box-shadow: 0 1.5px 0 #d9963a, 0 2px 5px rgba(140, 80, 20, .18), inset 0 1px 0 rgba(255, 255, 255, .8);
-  white-space: nowrap; transition: transform .12s, box-shadow .12s;
-}
-.whack-open-btn:active { transform: translateY(1.5px); box-shadow: 0 0 0 #d9963a, 0 1px 3px rgba(140, 80, 20, .2), inset 0 1px 0 rgba(255, 255, 255, .6); }
-@media (max-width: 350px) {
-  .whack-open-btn [data-i18n] { display: none; }
-}
-
 .whack-inner { overflow-x: hidden; }
 .whack-screen {
   background:
@@ -2267,11 +2267,109 @@ html[lang="ja"] .logo-text { font-size: clamp(27px, 9.4vw, 46px); }
 .whack-stats .mh-label { white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  .whack-screen, .whack-fever, .whack-open-btn { transition: none !important; }
+  .whack-screen, .whack-fever { transition: none !important; }
   .whack-screen.fever::after, .whole.up .whole-cat, .whole.hit .whole-cat, .whole.escaping .whole-cat,
   .whole.is-gold .whole-glow, .whack-hammer.swing .wh-hammer, .whack-hammer.rest .wh-hammer,
   .wh-ring, .wh-pt, .wh-pop, .whack-fever.show, .whack-flash.on, .whack-screen.shake { animation: none !important; }
   .whack-hammer.swing .wh-hammer { transform: translate(-37px, -17px) rotateZ(10deg); }
   .whole.up .whole-cat { transform: translate(-50%, 0) scale(1, 1); }
   .wh-pt { display: none; }
+}
+
+/* ============================================================
+   🎮 미니게임 — 큼직한 선택 팝업 모달 (🃏 짝맞추기 · 🔨 뿅망치) · 2027-01-02b
+   ============================================================ */
+.mini-overlay { z-index: 46; padding: 16px; }
+.mini-card {
+  position: relative; width: 100%; max-width: 372px;
+  padding: 14px 14px 16px; border-radius: 28px; box-sizing: border-box;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffecd0 100%);
+  box-shadow: 0 18px 50px rgba(50, 25, 8, .45), inset 0 0 0 2px rgba(240, 200, 145, .9);
+  transform: translateY(16px) scale(.94);
+  transition: transform .35s cubic-bezier(.2, 1.4, .4, 1);
+}
+.modal-overlay.show .mini-card { transform: none; }
+.mini-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mini-title {
+  margin: 0; display: flex; align-items: center; gap: 8px;
+  font-size: 25px; font-weight: 400; line-height: 1.15; letter-spacing: .3px;
+  color: #6b3a15; text-shadow: 0 2px 0 #fff;
+}
+.mini-title-ico { font-size: 28px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(90, 50, 20, .22)); }
+.mini-close { flex: 0 0 32px; width: 32px; height: 32px; font-size: 14px; }
+.mini-sub {
+  margin: 6px 2px 12px; font-size: 12.5px; line-height: 1.35; color: #a0662e;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.mini-list { display: flex; flex-direction: column; gap: 12px; }
+.mini-option {
+  position: relative; width: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px 14px; border: 0; border-radius: 22px; cursor: pointer;
+  font: inherit; text-align: left; letter-spacing: 0;
+  transition: transform .12s, box-shadow .12s;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.mini-option.mini-match {
+  color: #6d2549;
+  background: linear-gradient(180deg, #fff6fb 0%, #ffe3f1 58%, #ffcfe6 100%);
+  box-shadow: 0 4px 0 #e08cb4, 0 8px 18px rgba(120, 40, 80, .22), inset 0 1.5px 0 rgba(255, 255, 255, .85);
+}
+.mini-option.mini-whack {
+  color: #6b3d10;
+  background: linear-gradient(180deg, #fffaea 0%, #ffedc4 58%, #ffdb96 100%);
+  box-shadow: 0 4px 0 #d99a44, 0 8px 18px rgba(140, 80, 20, .22), inset 0 1.5px 0 rgba(255, 255, 255, .85);
+}
+.mini-option.mini-match:active { transform: translateY(3px); box-shadow: 0 1px 0 #e08cb4, 0 3px 8px rgba(120, 40, 80, .2), inset 0 1.5px 0 rgba(255, 255, 255, .7); }
+.mini-option.mini-whack:active { transform: translateY(3px); box-shadow: 0 1px 0 #d99a44, 0 3px 8px rgba(140, 80, 20, .2), inset 0 1.5px 0 rgba(255, 255, 255, .7); }
+.mini-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mini-art {
+  flex: 0 0 54px; width: 54px; height: 54px; border-radius: 16px;
+  display: grid; place-items: center; font-size: 32px; line-height: 1;
+  background: rgba(255, 255, 255, .84);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .95), 0 2px 6px rgba(120, 60, 20, .14);
+}
+.mini-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mini-name {
+  font-size: 21px; line-height: 1.12; font-weight: 700; letter-spacing: .2px;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.mini-desc {
+  font-size: 11.5px; line-height: 1.3; opacity: .86;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.mini-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.mini-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border-radius: 999px;
+  font-size: 11px; line-height: 1.3; white-space: nowrap;
+  background: rgba(255, 255, 255, .78);
+  box-shadow: inset 0 0 0 1.5px rgba(214, 150, 90, .45);
+}
+.mini-chip-best {
+  font-weight: 700; background: linear-gradient(180deg, #fff8dc, #ffe4a4);
+  box-shadow: inset 0 0 0 1.5px rgba(226, 164, 60, .75);
+}
+.mini-go {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  width: 100%; margin-top: 2px; padding: 11px 0 12px; border-radius: 999px;
+  font-size: 18px; font-weight: 700; letter-spacing: .5px; color: #fff;
+}
+.mini-match .mini-go {
+  background: linear-gradient(180deg, #ff92bb 0%, #ff5f9e 55%, #e13b82 100%);
+  box-shadow: 0 4px 0 #b32a63, 0 6px 14px rgba(150, 40, 90, .28), inset 0 1.5px 0 rgba(255, 255, 255, .5);
+  text-shadow: 0 1px 0 rgba(140, 30, 80, .5);
+}
+.mini-whack .mini-go {
+  background: linear-gradient(180deg, #ffc766 0%, #ff9f2e 55%, #f07d10 100%);
+  box-shadow: 0 4px 0 #b6630c, 0 6px 14px rgba(150, 80, 10, .28), inset 0 1.5px 0 rgba(255, 255, 255, .5);
+  text-shadow: 0 1px 0 rgba(120, 60, 10, .5);
+}
+.mini-match .mini-go span[aria-hidden] { font-size: 14px; }
+.mini-whack .mini-go span[aria-hidden] { font-size: 14px; }
+html[lang="en"] .mini-name { font-size: 19px; }
+html[lang="ja"] .mini-name { font-size: 19px; }
+html[lang="en"] .mini-sub, html[lang="ja"] .mini-sub { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .mini-card, .mini-option { transition: none !important; }
 }

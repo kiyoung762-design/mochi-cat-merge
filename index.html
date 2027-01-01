@@ -27,15 +27,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20270102a">
+  <link rel="stylesheet" href="styles.css?v=20270102b">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20270102a" defer></script>
-  <script src="js/audio.js?v=20270102a" defer></script>
-  <script src="js/match.js?v=20270102a" defer></script>
-  <script src="js/whack.js?v=20270102a" defer></script>
-  <script src="js/themes.js?v=20270102a" defer></script>
-  <script src="js/ads.js?v=20270102a" defer></script>
-  <script src="js/game.js?v=20270102a" defer></script>
+  <script src="js/i18n.js?v=20270102b" defer></script>
+  <script src="js/audio.js?v=20270102b" defer></script>
+  <script src="js/match.js?v=20270102b" defer></script>
+  <script src="js/whack.js?v=20270102b" defer></script>
+  <script src="js/themes.js?v=20270102b" defer></script>
+  <script src="js/ads.js?v=20270102b" defer></script>
+  <script src="js/game.js?v=20270102b" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -130,12 +130,18 @@
           <span class="mp-reward" id="missionPopReward" data-i18n="missionGiveHammer">🔨 황금 뿅망치 지급!</span>
         </div>
       </div>
-      <!-- 🐾 흔들기 스킬 — 유리통 오른쪽 옆 플로팅 세로 탭 (하단 드롭 영역·AdMob 배너와 분리, 2.1.0) -->
-      <button type="button" id="shakeBtn" class="skill-btn side" aria-label="흔들기" title="흔들기">
-        <span class="skill-paw" id="shakeIco" aria-hidden="true">🐾</span>
-        <span class="skill-label" id="shakeLabel">흔들기</span>
-        <span class="shake-count" id="shakeCount" aria-hidden="true">3</span>
-      </button>
+      <!-- 🐾 흔들기 + 🎮 미니게임 — 유리통 오른쪽 옆 플로팅 세로 탭 묶음 (하단 드롭 영역·앞발 그랩·AdMob 배너와 분리, 2027-01-02b) -->
+      <div class="side-tabs" id="sideTabs">
+        <button type="button" id="shakeBtn" class="skill-btn side" aria-label="흔들기" title="흔들기">
+          <span class="skill-paw" id="shakeIco" aria-hidden="true">🐾</span>
+          <span class="skill-label" id="shakeLabel">흔들기</span>
+          <span class="shake-count" id="shakeCount" aria-hidden="true">3</span>
+        </button>
+        <button type="button" id="miniBtn" class="skill-btn side mini-btn" aria-label="미니게임" title="미니게임">
+          <span class="skill-paw" id="miniIco" aria-hidden="true">🎮</span>
+          <span class="skill-label" id="miniLabel" data-i18n="miniBtn">미니게임</span>
+        </button>
+      </div>
     </main>
 
     <!-- ✨ 화려한 퍼포먼스: 피버(골드) / 쿨 젤리(아이스블루) 화면 테두리 오라 -->
@@ -178,8 +184,6 @@
       <div class="dex-head">
         <div class="dex-head-left">
           <button type="button" class="dex-title-btn" id="dexOpenBtn" aria-label="도감 · 컬렉션 · 칭호"><span aria-hidden="true">📖</span> <span data-i18n="dex">진화 도감</span></button>
-          <button type="button" class="match-open-btn" id="matchOpenBtn" aria-label="모찌 짝맞추기 카드 미니게임" title="모찌 짝맞추기"><span aria-hidden="true">🃏</span> <span data-i18n="matchBtn">짝맞추기</span></button>
-          <button type="button" class="whack-open-btn" id="whackOpenBtn" aria-label="모찌 뿅망치 두더지 미니게임" title="모찌 뿅망치"><span aria-hidden="true">🔨</span> <span data-i18n="whackBtn">뿅망치</span></button>
         </div>
         <span class="dex-progress"><b id="dexCount">0</b> / 11</span>
       </div>
@@ -319,6 +323,47 @@
             </section>
           </div>
           <button type="button" class="btn-share sheet-share" id="dailyShareBtn" data-i18n="dailyShareBtn">📋 기록 카드 복사</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🎮 미니게임 — 큼직한 선택 팝업 모달 (🃏 모찌 짝맞추기 · 🔨 모찌 뿅망치) -->
+    <div class="overlay modal-overlay mini-overlay" id="miniModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="miniTitle">
+      <div class="mini-card" id="miniCard">
+        <div class="mini-head">
+          <h2 class="mini-title" id="miniTitle"><span class="mini-title-ico" aria-hidden="true">🎮</span><span data-i18n="miniTitle">미니게임</span></h2>
+          <button type="button" class="sheet-close mini-close" id="miniCloseBtn" aria-label="닫기">✕</button>
+        </div>
+        <p class="mini-sub" data-i18n="miniSub">잠깐 쉬어가는 미니게임! 골라서 바로 시작해요</p>
+        <div class="mini-list">
+          <button type="button" class="mini-option mini-match" id="miniMatchBtn">
+            <span class="mini-top">
+              <span class="mini-art" aria-hidden="true">🃏</span>
+              <span class="mini-copy">
+                <span class="mini-name" data-i18n="miniMatchName">모찌 짝맞추기</span>
+                <span class="mini-desc" data-i18n="miniMatchDesc">같은 카드 2장을 짝맞추면 끝!</span>
+              </span>
+            </span>
+            <span class="mini-badges">
+              <span class="mini-chip mini-chip-diff" data-i18n="miniMatchDiffChip">난이도 3단계</span>
+              <span class="mini-chip mini-chip-best" id="miniMatchBest">기록 없음</span>
+            </span>
+            <span class="mini-go"><span data-i18n="miniGo">바로 하기</span><span aria-hidden="true">▶</span></span>
+          </button>
+          <button type="button" class="mini-option mini-whack" id="miniWhackBtn">
+            <span class="mini-top">
+              <span class="mini-art" aria-hidden="true">🔨</span>
+              <span class="mini-copy">
+                <span class="mini-name" data-i18n="miniWhackName">모찌 뿅망치</span>
+                <span class="mini-desc" data-i18n="miniWhackDesc">모찌를 뿅! 황금 ×3 · 폭탄 조심</span>
+              </span>
+            </span>
+            <span class="mini-badges">
+              <span class="mini-chip mini-chip-diff" data-i18n="miniWhackDiffChip">45초 · 60초</span>
+              <span class="mini-chip mini-chip-best" id="miniWhackBest">기록 없음</span>
+            </span>
+            <span class="mini-go"><span data-i18n="miniGo">바로 하기</span><span aria-hidden="true">▶</span></span>
+          </button>
         </div>
       </div>
     </div>
