@@ -1277,7 +1277,7 @@
   }
   function uiPaused() { return modalOpenId != null || matchOpen; }
 
-  // 🃏 모찌 짝맞추기 — 열고 닫을 때 본판 게임 일시정지/재개 (js/match.js 가 mochi:match 이벤트를 보낸다)
+  // 🃏 모찌 짝맞추기 · 🔨 모찌 뿅망치 — 열고 닫을 때 본판 게임 일시정지/재개 (js/match.js·js/whack.js 가 mochi:match·mochi:whack 이벤트를 보낸다)
   function onMatchEvent(e) {
     matchOpen = !!(e && e.detail && e.detail.open);
     if (matchOpen) {
@@ -1329,6 +1329,7 @@
     if (clearCardInfo) paintClearCard();
     if (albumOpen) paintAlbumView();
     if (window.MochiMatch && window.MochiMatch.refreshLang) window.MochiMatch.refreshLang();
+    if (window.MochiWhack && window.MochiWhack.refreshLang) window.MochiWhack.refreshLang();
     updateHud();
   }
 
@@ -5183,6 +5184,7 @@
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onPointerCancel);
     window.addEventListener('mochi:match', onMatchEvent);          // 🃏 짝맞추기 열림/닫힘 → 본판 일시정지
+    window.addEventListener('mochi:whack', onMatchEvent);          // 🔨 뿅망치 열림/닫힘 → 본판 일시정지
     window.addEventListener('devicemotion', onDeviceMotion);      // 📱 폰을 흔들면 모찌 믹스!
 
     els.startBtn.addEventListener('click', function () { startGame(); });
@@ -5395,6 +5397,7 @@
           modalShown: { dex: !!(els.dexModal && els.dexModal.classList.contains('show')), daily: !!(els.dailyModal && els.dailyModal.classList.contains('show')) },
           matchOpen: matchOpen,
           match: (window.MochiMatch && window.MochiMatch.state) ? window.MochiMatch.state() : null,
+          whack: (window.MochiWhack && window.MochiWhack.state) ? window.MochiWhack.state() : null,
           toast: els.dopaToast ? els.dopaToast.textContent : '', toastShown: !!(els.dopaToast && els.dopaToast.classList.contains('show')),
           totals: { merges: totals.merges, plays: totals.plays, maxCombo: totals.maxCombo, maxLevel: totals.maxLevel, specials: totals.specials, grand: totals.grand },
           runMaxCombo: runMaxCombo, lastResult: lastResult, resultTitle: els.goTitle ? els.goTitle.textContent : '',
@@ -5593,6 +5596,8 @@
       openDaily: function () { openModal('daily'); return modalOpenId; },
       openMatch: function (d) { if (window.MochiMatch) window.MochiMatch.open(d); return matchOpen; },
       closeMatch: function () { if (window.MochiMatch) window.MochiMatch.close(); return matchOpen; },
+      openWhack: function (d) { if (window.MochiWhack) window.MochiWhack.open(d); return matchOpen; },
+      closeWhack: function () { if (window.MochiWhack) window.MochiWhack.close(); return matchOpen; },
       closeModal: function () { closeModal(); return modalOpenId; },
       completeMission: function () { if (mission && !mission.done) { mission.progress = mission.target; completeMission(); } return mission ? { done: mission.done, reward: mission.def.reward } : null; },
       triggerFeverExplosion: function () { triggerFeverExplosion(); return feverExplosionsTotal; },

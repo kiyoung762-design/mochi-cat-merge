@@ -27,14 +27,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preload" as="image" href="assets/cover-mochi.jpg?v=1">
   <link rel="preload" as="image" href="assets/bg-bakery.jpg">
-  <link rel="stylesheet" href="styles.css?v=20270101a">
+  <link rel="stylesheet" href="styles.css?v=20270101b">
   <script src="vendor/matter.min.js" defer></script>
-  <script src="js/i18n.js?v=20270101a" defer></script>
-  <script src="js/audio.js?v=20261231a" defer></script>
-  <script src="js/match.js?v=20261231a" defer></script>
-  <script src="js/themes.js?v=20261231a" defer></script>
-  <script src="js/ads.js?v=20270101a" defer></script>
-  <script src="js/game.js?v=20261231a" defer></script>
+  <script src="js/i18n.js?v=20270101b" defer></script>
+  <script src="js/audio.js?v=20270101b" defer></script>
+  <script src="js/match.js?v=20270101b" defer></script>
+  <script src="js/whack.js?v=20270101b" defer></script>
+  <script src="js/themes.js?v=20270101b" defer></script>
+  <script src="js/ads.js?v=20270101b" defer></script>
+  <script src="js/game.js?v=20270101b" defer></script>
 </head>
 <body>
   <!-- 20단계 스테이지 배경 (5장 기본 배경 + 단계별 색감 오버레이, 크로스페이드) -->
@@ -179,6 +180,7 @@
         <div class="dex-head-left">
           <button type="button" class="dex-title-btn" id="dexOpenBtn" aria-label="도감 · 컬렉션 · 칭호"><span aria-hidden="true">📖</span> <span data-i18n="dex">진화 도감</span></button>
           <button type="button" class="match-open-btn" id="matchOpenBtn" aria-label="모찌 짝맞추기 카드 미니게임" title="모찌 짝맞추기"><span aria-hidden="true">🃏</span> <span data-i18n="matchBtn">짝맞추기</span></button>
+          <button type="button" class="whack-open-btn" id="whackOpenBtn" aria-label="모찌 뿅망치 두더지 미니게임" title="모찌 뿅망치"><span aria-hidden="true">🔨</span> <span data-i18n="whackBtn">뿅망치</span></button>
         </div>
         <span class="dex-progress"><b id="dexCount">0</b> / 11</span>
       </div>
@@ -389,6 +391,79 @@
             <button type="button" class="mc-btn mc-again" id="matchAgainBtn" data-i18n="matchAgain">다시 하기</button>
             <button type="button" class="mc-btn mc-next" id="matchNextBtn" data-i18n="matchNext">다음 난이도 ▶</button>
             <button type="button" class="mc-btn mc-main" id="matchMainBtn" data-i18n="matchToMain">본판으로</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- 🔨 모찌 뿅망치 — 3×3 베이커리 구멍 두더지 미니게임 -->
+    <div class="match-screen whack-screen" id="whackScreen" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="whackTitle">
+      <div class="match-inner whack-inner" id="whackInner">
+        <header class="match-top">
+          <button type="button" class="match-back" id="whackBackBtn"><span data-i18n="matchBack">← 본판으로</span></button>
+          <h2 class="match-title" id="whackTitle" data-i18n="whackTitle">🔨 모찌 뿅망치</h2>
+          <div class="match-icons">
+            <button type="button" class="match-icon-btn" id="whackBgmBtn" aria-label="배경음악 끄기" aria-pressed="true" title="배경음악 끄기"><span id="whackBgmIcon" aria-hidden="true">🎵</span></button>
+            <button type="button" class="match-icon-btn" id="whackMuteBtn" aria-label="소리 끄기" aria-pressed="false" title="소리 끄기"><span id="whackMuteIcon" aria-hidden="true">🔊</span></button>
+          </div>
+        </header>
+
+        <div class="match-diffs" id="whackDiffs" role="group" aria-label="Difficulty">
+          <button type="button" class="match-diff" data-wdiff="easy" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🐣</span><span class="md-name" data-i18n="whackDiffEasy">쉬움</span></span>
+            <span class="md-meta" data-wmeta="easy">45초</span>
+            <span class="md-best" data-wbest="easy"></span>
+          </button>
+          <button type="button" class="match-diff" data-wdiff="normal" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🐰</span><span class="md-name" data-i18n="whackDiffNormal">보통</span></span>
+            <span class="md-meta" data-wmeta="normal">60초</span>
+            <span class="md-best" data-wbest="normal"></span>
+          </button>
+          <button type="button" class="match-diff" data-wdiff="hard" aria-pressed="false">
+            <span class="md-top"><span aria-hidden="true">🔥</span><span class="md-name" data-i18n="whackDiffHard">하드</span></span>
+            <span class="md-meta" data-wmeta="hard">60초 · 스피드</span>
+            <span class="md-best" data-wbest="hard"></span>
+          </button>
+        </div>
+
+        <div class="match-hud" id="whackHud">
+          <div class="mh-stat"><span class="mh-label" data-i18n="whackTime">남은 시간</span><b id="whackTime">00:60</b></div>
+          <div class="mh-stat"><span class="mh-label" data-i18n="score">점수</span><b id="whackScore">0</b></div>
+          <div class="mh-stat mh-combo" id="whackComboWrap"><span class="mh-label" data-i18n="matchCombo">콤보</span><b id="whackCombo">×0</b></div>
+          <div class="mh-stat"><span class="mh-label" data-i18n="whackMiss">실수</span><b id="whackMiss">0</b></div>
+        </div>
+
+        <div class="whack-board-wrap" id="whackBoardWrap">
+          <div class="whack-fever" id="whackFever" aria-hidden="true"><span data-i18n="whackFeverBadge">🔥 FEVER ×2</span></div>
+          <div class="whack-board" id="whackBoard" role="group" aria-label="모찌 뿅망치 3×3 보드"></div>
+          <div class="whack-fx" id="whackFx" aria-hidden="true"></div>
+          <div class="whack-hammer" id="whackHammer" aria-hidden="true"><div class="wh-hammer"><span class="wh-h-handle"></span><span class="wh-h-head"></span></div></div>
+          <div class="match-banner whack-banner" id="whackBanner" aria-live="polite"></div>
+          <div class="whack-flash" id="whackFlash" aria-hidden="true"></div>
+        </div>
+
+        <div class="match-foot" id="whackFoot"><span id="whackHint" data-i18n="whackHint">모찌를 뿅! 👑황금 ×3 · 💣폭탄은 조심!</span></div>
+      </div>
+
+      <!-- ⏰ 시간 종료 결과 -->
+      <div class="match-clear whack-result" id="whackResult" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="whackResultTitle">
+        <div class="match-clear-card" id="whackResultCard">
+          <span class="match-confetti" id="whackConfetti" aria-hidden="true"></span>
+          <div class="match-clear-stars" id="whackResultStars" role="img" aria-label=""><span>★</span><span>★</span><span>★</span></div>
+          <h3 class="match-clear-title" id="whackResultTitle" data-i18n="whackEndTitle">⏰ 시간 종료!</h3>
+          <p class="match-clear-sub" id="whackResultSub"></p>
+          <div class="match-clear-stats whack-stats">
+            <div class="mcs"><span class="mh-label" data-i18n="score">점수</span><b id="whackResScore">0</b></div>
+            <div class="mcs"><span class="mh-label" data-i18n="best">최고</span><b id="whackResBest">0</b></div>
+            <div class="mcs"><span class="mh-label" data-i18n="whackStatMaxCombo">최대 콤보</span><b id="whackResCombo">0</b></div>
+            <div class="mcs"><span class="mh-label" data-i18n="whackStatMiss">실수</span><b id="whackResMiss">0</b></div>
+          </div>
+          <div class="match-clear-best" id="whackResBestText"></div>
+          <div class="match-clear-actions">
+            <button type="button" class="mc-btn mc-again" id="whackAgainBtn" data-i18n="matchAgain">다시 하기</button>
+            <button type="button" class="mc-btn mc-next" id="whackNextBtn" data-i18n="matchNext">다음 난이도 ▶</button>
+            <button type="button" class="mc-btn mc-main" id="whackMainBtn" data-i18n="matchToMain">본판으로</button>
           </div>
         </div>
       </div>

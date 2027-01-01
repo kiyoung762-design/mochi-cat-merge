@@ -351,6 +351,55 @@
     for (var k = 0; k < 8; k++) bell(1568 + Math.random() * 1400, t + 0.62 + Math.random() * 0.5, 0.22, 0.05, 0.55);
   }
 
+  /* 🔨 모찌 뿅망치 — 톡! 올라옴 · 콩! 타격(콤보 음계) · 황금 차임 · 폭탄 펑 · 헛방 · 종료 팡파르 */
+  function whackPop(type) {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    if (type === 'bomb') { tone('sawtooth', 230, 150, t, 0.12, 0.055); return; }
+    if (type === 'gold') { tone('sine', 660, 1180, t, 0.11, 0.085); bell(1567.98, t + 0.02, 0.22, 0.05, 1.0); return; }
+    tone('sine', 420, 760, t, 0.1, 0.085);
+  }
+  function whackBonk(combo) {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    var c = Math.max(1, combo || 1);
+    var idx = Math.max(0, Math.min(SCALE.length - 1, c + 2));
+    var f = SCALE[idx];
+    tone('sine', 520, 180, t, 0.1, 0.25);
+    tone('triangle', 1040, 560, t, 0.05, 0.095);
+    noise(t, 0.045, 0.08, 2400);
+    bell(f, t + 0.05, 0.34, 0.16, 1.05);
+    if (c >= 2) bell(f * 1.5, t + 0.1, 0.28, 0.08, 0.9);
+  }
+  function whackGold() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    var arp = [1046.5, 1318.51, 1567.98, 2093.0, 2637.02];
+    for (var i = 0; i < arp.length; i++) bell(arp[i], t + i * 0.045, 0.42, 0.17, 1.15);
+    tone('sine', 480, 200, t, 0.1, 0.22);
+  }
+  function whackBomb() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    tone('sine', 210, 36, t, 0.36, 0.4);
+    tone('sawtooth', 120, 44, t, 0.26, 0.14);
+    noise(t, 0.3, 0.3, 1100);
+    noise(t + 0.015, 0.12, 0.14, 3600);
+  }
+  function whackMiss() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.004;
+    noise(t, 0.07, 0.07, 1800);
+    tone('sine', 240, 160, t, 0.08, 0.09);
+  }
+  function whackEnd() {
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.01;
+    var arp = [659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    for (var i = 0; i < arp.length; i++) bell(arp[i], t + i * 0.075, 0.5, 0.18, 1.05);
+    bell(1046.5, t + 0.42, 0.8, 0.12, 0.7);
+  }
+
   function gameover() {
     if (!ready()) return;
     var t = ctx.currentTime + 0.01;
@@ -511,6 +560,12 @@
     matchPair: matchPair,
     matchWrong: matchWrong,
     matchWin: matchWin,
+    whackPop: whackPop,
+    whackBonk: whackBonk,
+    whackGold: whackGold,
+    whackBomb: whackBomb,
+    whackMiss: whackMiss,
+    whackEnd: whackEnd,
     gameover: gameover,
     initBgm: initBgm,
     setBgmOn: setBgmOn,

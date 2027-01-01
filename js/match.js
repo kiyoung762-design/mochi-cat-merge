@@ -204,6 +204,7 @@
   function open(d) {
     if (!els.screen) return false;
     if (opened) { if (d && DIFFS[d]) startRound(d); return true; }
+    if (window.MochiWhack && window.MochiWhack.isOpen && window.MochiWhack.isOpen()) window.MochiWhack.close();
     opened = true;
     loadBests();
     if (d && DIFFS[d]) diff = d;
