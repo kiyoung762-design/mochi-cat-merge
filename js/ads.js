@@ -160,6 +160,56 @@ window.MochiAds = (function () {
     try { if (window.MochiAndroid && typeof window.MochiAndroid.getVersion === 'function') return String(window.MochiAndroid.getVersion()); } catch (e) {}
     return '';
   }
+  /* ============================================================
+     ⬆️ 앱 진입 시 자동 업데이트 안내 (version.json 기반 · 2027-01-02)
+     • navigator.userAgent 의 MochiAndroid/x.y.z 로 앱 버전을 파싱 — 앱 환경에서만 조회
+     • 앱 버전 < version.json.latestVersion → { updateAvailable:true, ... } 콜백
+     • 일반 웹 브라우저는 조회·노출 0 (done(null))
+     • Play 에 새 버전을 출시하면 version.json 의 latestVersion 숫자만 올리면 된다
+     ============================================================ */
+  function parseVersion(v) {
+    var m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v == null ? '' : v).trim());
+    return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null;
+  }
+  function compareVersions(a, b) {
+    var pa = parseVersion(a), pb = parseVersion(b);
+    if (!pa || !pb) return 0;
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+    }
+    return 0;
+  }
+  function checkAppUpdate(cb) {
+    var done = typeof cb === 'function' ? cb : function () {};
+    var installed = appVersion();
+    if (!isNativeApp() || !parseVersion(installed)) { done(null); return; }
+    var url = './version.json?t=' + Date.now();
+    function finish(data) {
+      if (!data || !parseVersion(data.latestVersion)) { done(null); return; }
+      done({
+        updateAvailable: compareVersions(installed, data.latestVersion) < 0,
+        installedVersion: installed,
+        latestVersion: String(data.latestVersion),
+        minRecommendedVersion: data.minRecommendedVersion ? String(data.minRecommendedVersion) : String(data.latestVersion),
+        storeUrl: data.storeUrl || 'https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge',
+        releaseNotes: data.releaseNotes || {}
+      });
+    }
+    try {
+      if (typeof fetch === 'function') {
+        fetch(url, { cache: 'no-store' })
+          .then(function (r) { return r && r.ok ? r.json() : null; })
+          .then(finish)
+          .catch(function () { done(null); });
+      } else if (window.XMLHttpRequest) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.onload = function () { try { finish(JSON.parse(xhr.responseText)); } catch (e) { done(null); } };
+        xhr.onerror = function () { done(null); };
+        xhr.send();
+      } else { done(null); }
+    } catch (e) { done(null); }
+  }
   function initBanner() {
     var slot = document.getElementById('ad-banner-slot');
     if (!slot) return false;
@@ -320,6 +370,9 @@ window.MochiAds = (function () {
     showInterstitialGameOver: showInterstitialGameOver,
     capability: capability,
     appVersion: appVersion,
+    checkAppUpdate: checkAppUpdate,
+    compareVersions: compareVersions,
+    isNativeApp: isNativeApp,
     initBanner: initBanner,
     isBusy: function () { return busy; },
     isNativeRewardedPending: function () { return !!(busy && nativeMode === 'shake'); },

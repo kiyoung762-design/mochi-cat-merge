@@ -38,6 +38,7 @@
   var LS_TITLE_EQ = 'mochi.titleEquip';
   var LS_TOP5 = 'mochi.top5';
   var LS_DAILY = 'mochi.daily';
+  var LS_UPD_SKIP = 'mochi.updSkip';         // ⬆️ 자동 업데이트 안내 '나중에' — 같은 버전 하루 1회만 다시 노출
   var LS_TOTALS = 'mochi.totals';
   var STAGE_COUNT = 20;                    // STAGE 1 ~ STAGE 20
   var STAGE_BASE_TARGET = 10000;
@@ -113,6 +114,8 @@
   var SHAKE_COOLDOWN = 1.5;
   var SHAKE_DUR = 1.05;
   var SHAKE_PULSE_TIMES = [0.05, 0.23, 0.41, 0.59, 0.77];
+  var SHAKE_PAW_IN = 0.14;             // 🐾 고양이 앞발 2개 등장(0→0.14s) — 유리통 양쪽 벽을 촥! 잡는 순간
+  var SHAKE_PAW_OUT = 0.85;            // 🐾 앞발 퇴장 시작(0.85→1.05s) — 젤리 발이 좌·우로 쏙~ 빠지며 반짝임 페이드아웃
   var DEVICE_SHAKE_THRESHOLD = 12;     // accelerationIncludingGravity 변화량 임계값 (m/s²)
   var DEVICE_SHAKE_GAP_MS = 60;        // 샘플 최소 간격 (ms)
   var DEVICE_SHAKE_COOLDOWN = 1.6;     // 초 — 오작동 방지 쿨타임
@@ -351,6 +354,8 @@
   var shakeDiag = { dir: -1, pulses: [], maxVX: 0, maxVY: 0, maxVYUp: 0, maxVYDown: 0, maxSpeed: 0, escapes: 0, maxPen: 0, maxPenX: 0, maxPenY: 0 };   // 검증용 진단
   var adBusy = false, adsPaused = false;
   var updateOpen = false, adSlowTimer = 0;   // ⬆️ 구버전 앱 업데이트 안내 모달 · 보상형 광고 무응답 안내 타이머
+  var updateMode = '', updateInfo = null;   // 'legacy' (광고 브리지 없음) | 'auto' (version.json 새 버전 안내)
+  var bootAtMs = 0;                         // 앱 진입 시각 — 자동 업데이트 안내 0.6초 타이밍 기준
   var shakeStats = { motion: 0, button: 0, ads: 0, adShakes: 0 };
   var motionAsked = false, motionPermission = 'none', motionEvents = 0, motionLastDelta = 0, motionReadyAt = 0;
   var lastMotionX = null, lastMotionY = 0, lastMotionZ = 0, lastMotionT = 0;
@@ -2321,34 +2326,104 @@
     els.shakeBtn.setAttribute('title', label);
   }
 
-  /* ⬆️ 구버전 앱(2.1.0 이하 · 보상형 광고 브리지 없음) — 광고 대신 업데이트 안내 모달 */
+  /* ⬆️ 앱 업데이트 안내 모달 (#updateModal 단일 모달을 두 용도로 재사용)
+       · 'legacy' : 구버전 앱(2.1.0 이하 · 보상형 광고 브리지 없음)에서 광고 흔들기 탭 → 업데이트 안내
+       · 'auto'   : 앱 진입 시 version.json.latestVersion 보다 설치 버전이 낮으면 자동 안내 (0.6초 뒤) */
+  var UPDATE_STORE_URL = 'https://play.google.com/store/apps/details?id=com.daonsoft.mochicatmerge';
+  function updateNotesFor(info) {
+    var notes = info && info.releaseNotes ? info.releaseNotes : {};
+    return notes[lang] || notes.ko || notes.en || '';
+  }
+  function updateSkipValue(info) {
+    return (info && info.latestVersion ? info.latestVersion : '') + '|' + todayKey();
+  }
   function refreshUpdateGuideTexts() {
+    if (!els.updateModal) return;
+    var ico = els.updateModal.querySelector('.update-ico span');
+    if (updateMode === 'auto' && updateInfo) {
+      if (ico) ico.textContent = '🎁';
+      if (els.updateTitle) els.updateTitle.textContent = tr('updTitle');
+      if (els.updateGoBtn) {
+        els.updateGoBtn.textContent = tr('updGo');
+        els.updateGoBtn.setAttribute('href', updateInfo.storeUrl || UPDATE_STORE_URL);
+      }
+      if (els.updateCloseBtn) els.updateCloseBtn.textContent = tr('updLater');
+      if (els.updateBody) {
+        els.updateBody.textContent = fmtT('updBody', {
+          v: appVersionLabel() || updateInfo.installedVersion || '',
+          latest: updateInfo.latestVersion || '',
+          notes: updateNotesFor(updateInfo)
+        });
+      }
+      return;
+    }
+    if (ico) ico.textContent = '📺';
     if (els.updateTitle) els.updateTitle.textContent = tr('updateTitle');
-    if (els.updateGoBtn) els.updateGoBtn.textContent = tr('updateGo');
+    if (els.updateGoBtn) { els.updateGoBtn.textContent = tr('updateGo'); els.updateGoBtn.setAttribute('href', UPDATE_STORE_URL); }
     if (els.updateCloseBtn) els.updateCloseBtn.textContent = tr('updateClose');
     if (els.updateBody) {
       var v = appVersionLabel();
       els.updateBody.textContent = v ? fmtT('updateBodyVer', { v: v }) : tr('updateBody');
     }
   }
+  function showUpdateModal() {
+    updateOpen = true;
+    refreshUpdateGuideTexts();
+    if (els.updateModal) {
+      els.updateModal.classList.add('show');
+      els.updateModal.setAttribute('aria-hidden', 'false');
+    }
+    refreshShakeUI();
+  }
   function openUpdateGuide() {
     if (!els.updateModal) { showToast(tr('shakeLegacyToast')); return; }
     if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
     hideToast();                            // 뒤에 남은 안내 토스트 정리 — 모달에 집중
-    updateOpen = true;
-    refreshUpdateGuideTexts();
-    els.updateModal.classList.add('show');
-    els.updateModal.setAttribute('aria-hidden', 'false');
-    refreshShakeUI();
+    updateMode = 'legacy';
+    updateInfo = null;
+    els.updateModal.setAttribute('data-mode', 'legacy');
+    showUpdateModal();
+  }
+  function openUpdatePrompt(info) {
+    if (!els.updateModal || !info) return false;
+    if (clearCardShown || (els.clearCard && els.clearCard.classList.contains('show'))) hideClearCard(false);
+    hideToast();
+    updateMode = 'auto';
+    updateInfo = info;
+    els.updateModal.setAttribute('data-mode', 'auto');
+    showUpdateModal();
+    return true;
   }
   function closeUpdateGuide() {
     if (!updateOpen) return;
+    if (updateMode === 'auto' && updateInfo) {
+      // 같은 버전은 하루 1회만 안내 — '나중에'를 누른 날은 다시 띄우지 않는다
+      lsSet(LS_UPD_SKIP, updateSkipValue(updateInfo));
+    }
     updateOpen = false;
+    updateMode = '';
+    updateInfo = null;
     if (els.updateModal) {
       els.updateModal.classList.remove('show');
       els.updateModal.setAttribute('aria-hidden', 'true');
     }
     refreshShakeUI();
+  }
+  /* 📲 앱 진입 시 자동 업데이트 안내 — Android 앱(UA MochiAndroid/x.y.z)에서만 version.json 조회 */
+  function checkAutoUpdatePrompt() {
+    var ads = window.MochiAds;
+    if (!ads || typeof ads.checkAppUpdate !== 'function') return;
+    ads.checkAppUpdate(function (info) {
+      if (!info || !info.updateAvailable) return;
+      if (lsGet(LS_UPD_SKIP, '') === updateSkipValue(info)) return;   // 오늘 이미 '나중에'로 닫음
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+      var delay = Math.max(0, 600 - (now - bootAtMs));                 // 진입 직후 0.6초 뒤
+      setTimeout(function () {
+        if (updateOpen || matchOpen) return;
+        if (modalOpenId) closeModal();
+        openUpdatePrompt(info);
+      }, delay);
+    });
   }
 
   function performShake(dir) {
@@ -2597,53 +2672,290 @@
     return { dx: shakeDir * ph * SHAKE_SWAY_AMP * geo.base * env, dy: -Math.abs(ph) * SHAKE_SWAY_LIFT * geo.base * env, e: e, env: env, ph: ph };
   }
 
-  function drawShakePaw(so) {
+  /* ============================================================
+     🐾 흔들기 — 고양이 앞발 2개 그랩 & 흔들기 애니메이션 (1.05s)
+       · 등장 0~0.14s : 화면 좌·우 바깥에서 통통한 앞발 2개가 슬라이드 인 → 유리통 양쪽 벽을 촥! 잡고
+                        접촉 "톡!" 스파크(팡 버스트 + 하트·별·먼지)
+       · 흔들기 0.14~0.85s : 유리통 스웨이(so.ph·shakeDir)와 정확히 같은 박자로 양쪽 앞발이 함께
+                        짤랑짤랑 + 살짝 기울기(회전) + 벽을 꾹 누르는 스쿼시 + 유리 눌림 하이라이트
+       · 퇴장 0.85~1.05s : 젤리 발이 좌·우로 쏙~ 빠지며 반짝임 페이드아웃
+       · themes.js 테마 색상에 맞춘 털색 + 분홍 젤리 육구 · 캔버스 안에서만 그려 가로 오버플로 0
+     ============================================================ */
+  var PAW_PALETTES = {
+    cat:   { hi: '#fffdf6', base: '#fff0d2', lo: '#f3cc93', deep: '#bb844a' },
+    dog:   { hi: '#fffaf0', base: '#f7ddba', lo: '#dcae78', deep: '#9c6938' },
+    bunny: { hi: '#ffffff', base: '#ffe6ef', lo: '#f4aecb', deep: '#c9739b' },
+    bear:  { hi: '#ffeacf', base: '#e9b47a', lo: '#c7864e', deep: '#8f5728' },
+    fox:   { hi: '#ffedd2', base: '#ffb168', lo: '#ef873b', deep: '#ad5015' },
+    dino:  { hi: '#ecfff4', base: '#a4eac0', lo: '#62c595', deep: '#237b56' },
+    sweet: { hi: '#ffffff', base: '#fff0f4', lo: '#ffc4d7', deep: '#d97899' }
+  };
+
+  /* 통통한 앞발 실루엣 (로컬 +x = 유리통 안쪽) — 발가락 3개 + 손목 잔털, grow 로 외곽선 두께 확장 */
+  function pawShapesPath(c, r, grow) {
+    var g = grow || 0;
+    c.beginPath();
+    c.ellipse(-r * 0.04, 0, r * 0.94 + g, r * 1.00 + g, 0, 0, TAU);
+    c.moveTo(r * 0.88 + g, -r * 0.58); c.arc(r * 0.46, -r * 0.58, r * 0.42 + g, 0, TAU);
+    c.moveTo(r * 1.10 + g, 0); c.arc(r * 0.68, 0, r * 0.42 + g, 0, TAU);
+    c.moveTo(r * 0.86 + g, r * 0.60); c.arc(r * 0.44, r * 0.60, r * 0.42 + g, 0, TAU);
+    c.moveTo(-r * 0.50, -r * 0.78); c.arc(-r * 0.70, -r * 0.78, r * 0.20 + g, 0, TAU);
+    c.moveTo(-r * 0.68 - g, 0); c.arc(-r * 0.88, 0, r * 0.20 + g, 0, TAU);
+    c.moveTo(-r * 0.50, r * 0.78); c.arc(-r * 0.70, r * 0.78, r * 0.20 + g, 0, TAU);
+  }
+  /* 메인 젤리 패드 — 둥근 타원 + 위 두 방울의 3잎 패드 */
+  function pawMainPadPath(c, r, grow) {
+    var g = grow || 0;
+    c.beginPath();
+    c.ellipse(-r * 0.05, r * 0.10, r * 0.38 + g, r * 0.30 + g, 0, 0, TAU);
+    c.moveTo(-r * 0.06 + g, -r * 0.12); c.arc(-r * 0.26, -r * 0.12, r * 0.20 + g, 0, TAU);
+    c.moveTo(r * 0.36 + g, -r * 0.12); c.arc(r * 0.16, -r * 0.12, r * 0.20 + g, 0, TAU);
+  }
+  function drawPawClaw(x, y, s, alpha) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = '#fffdf5'; ctx.strokeStyle = 'rgba(150,105,70,0.55)'; ctx.lineWidth = Math.max(1, s * 0.09);
+    ctx.beginPath();
+    ctx.moveTo(x - 0.10 * s, y - 0.30 * s);
+    ctx.quadraticCurveTo(x + 0.44 * s, y - 0.06 * s, x + 0.02 * s, y + 0.32 * s);
+    ctx.quadraticCurveTo(x - 0.10 * s, y + 0.04 * s, x - 0.10 * s, y - 0.30 * s);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function drawPawHeart(x, y, s, rot, col, alpha) {
+    ctx.save(); ctx.globalAlpha *= alpha; ctx.translate(x, y); ctx.rotate(rot || 0); ctx.scale(s, s);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(0, 0.44);
+    ctx.bezierCurveTo(-0.68, -0.02, -0.56, -0.66, -0.04, -0.36);
+    ctx.bezierCurveTo(0.10, -0.60, 0.60, -0.64, 0.56, -0.16);
+    ctx.bezierCurveTo(0.52, 0.10, 0.22, 0.32, 0, 0.44);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath(); ctx.ellipse(-0.22, -0.26, 0.11, 0.07, -0.5, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  function drawPawStar4(x, y, R, rot, col, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save(); ctx.globalAlpha *= alpha; ctx.translate(x, y); ctx.rotate(rot || 0);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4, rr = i % 2 === 0 ? R : R * 0.34;
+      var xx = Math.cos(a) * rr, yy = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  function drawPawDust(x, y, R, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save(); ctx.globalAlpha *= alpha;
+    var dg = ctx.createRadialGradient(x, y, 0, x, y, R);
+    dg.addColorStop(0, 'rgba(255,251,240,0.95)'); dg.addColorStop(0.6, 'rgba(255,246,228,0.55)'); dg.addColorStop(1, 'rgba(255,240,215,0)');
+    ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  function drawPawPopStar(x, y, R, rot, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save(); ctx.globalAlpha *= alpha; ctx.translate(x, y); ctx.rotate(rot || 0);
+    ctx.fillStyle = '#fff8d6'; ctx.strokeStyle = 'rgba(255,214,110,0.9)'; ctx.lineWidth = Math.max(1.2, R * 0.09);
+    ctx.beginPath();
+    var n = 9;
+    for (var i = 0; i < n * 2; i++) {
+      var a = i * Math.PI / n, rr = i % 2 === 0 ? R : R * 0.46;
+      var xx = Math.cos(a) * rr, yy = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  /* 접촉 "톡!" — 유리 벽을 잡는 순간 팡 버스트 + 하트·별·먼지 스파크 (0.14s~0.60s) */
+  function drawPawContactFx(gc, s, t, r, B) {
+    var tc = t - SHAKE_PAW_IN;
+    if (tc < 0 || tc > 0.46) return;
+    var p = tc / 0.46;
+    var e = easeOutCubic(p);
+    var a = Math.pow(1 - p, 1.25);
+    var cx = gc.x - s * r * 0.98;                  // 발끝이 유리통 벽에 닿는 접촉점(안쪽)
+    var cy = gc.y;
+    ctx.save();
+    if (tc < 0.18) {
+      var bp = tc / 0.18;
+      drawPawPopStar(cx, cy, r * (0.34 + 0.62 * easeOutCubic(bp)), s * -0.3, (1 - bp) * 0.95);
+    }
+    var inAng = s < 0 ? 0 : Math.PI;               // 안쪽 = 유리통 중심 방향
+    var seeds = [
+      { k: 'heart', ang: -0.52, d0: 0.45, d1: 1.85, sz: 8.2, rot: -0.30, col: '#ff7fa6' },
+      { k: 'star',  ang:  0.46, d0: 0.45, d1: 1.80, sz: 7.4, rot:  0.45, col: '#ffe27a' },
+      { k: 'dust',  ang: -1.10, d0: 0.30, d1: 1.35, sz: 11,  rot:  0,    col: '' },
+      { k: 'dust',  ang:  1.05, d0: 0.30, d1: 1.45, sz: 10,  rot:  0,    col: '' },
+      { k: 'heart', ang:  1.65, d0: 0.35, d1: 1.30, sz: 5.8, rot:  0.35, col: '#ffa7c2' },
+      { k: 'star',  ang: -1.60, d0: 0.35, d1: 1.35, sz: 5.4, rot: -0.20, col: '#ffffff' }
+    ];
+    for (var i = 0; i < seeds.length; i++) {
+      var q = seeds[i];
+      var ang = inAng + (s > 0 ? q.ang : -q.ang);
+      var dist = (q.d0 + (q.d1 - q.d0) * e) * r;
+      var x = clamp(cx + Math.cos(ang) * dist, 10 * B, cw - 10 * B);
+      var y = cy + Math.sin(ang) * dist * 0.92;
+      if (q.k === 'heart') drawPawHeart(x, y, q.sz * B * (1 - 0.18 * p), q.rot + q.ang * 0.25, q.col, a);
+      else if (q.k === 'star') drawPawStar4(x, y, q.sz * B * (1 - 0.2 * p), q.rot + e * 1.6 * s, q.col, a);
+      else drawPawDust(x, y, q.sz * B * (0.65 + 0.5 * e), a * 0.85);
+    }
+    ctx.restore();
+  }
+  /* 화면 가장자리에서 유리통 벽까지 뻗은 통통한 앞다리 */
+  function drawShakePawArm(px, py, edgeX, edgeY, r, B, pal, ph, tilt) {
+    var cx = (edgeX + px) / 2;
+    var cy = (edgeY + py) / 2 + tilt * 26 * B + Math.abs(ph) * 2.5 * B;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = pal.deep;
+    ctx.lineWidth = r * 1.30 + 4.4 * B;
+    ctx.beginPath(); ctx.moveTo(edgeX, edgeY); ctx.quadraticCurveTo(cx, cy, px, py); ctx.stroke();
+    var ag = ctx.createLinearGradient(edgeX, edgeY, px, py);
+    ag.addColorStop(0, pal.lo); ag.addColorStop(0.55, pal.base); ag.addColorStop(1, pal.hi);
+    ctx.strokeStyle = ag;
+    ctx.lineWidth = r * 1.30;
+    ctx.beginPath(); ctx.moveTo(edgeX, edgeY); ctx.quadraticCurveTo(cx, cy, px, py); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = r * 0.24;
+    ctx.beginPath(); ctx.moveTo(edgeX, edgeY - r * 0.22); ctx.quadraticCurveTo(cx, cy - r * 0.26, px, py - r * 0.30); ctx.stroke();
+    ctx.restore();
+  }
+  function drawOneShakePaw(s, px, py, r, B, pal, tilt, squeeze, hit, grip, inP, outP) {
+    var grow = (0.86 + 0.14 * easeOutCubic(inP)) * (1 - 0.07 * outP);
+    var sqx = (1 - squeeze * 0.055 - hit * 0.085) * grow;
+    var sqy = (1 + squeeze * 0.030 + hit * 0.050) * grow;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(tilt);
+    ctx.scale(-s, 1);                    // 왼쪽 앞발은 +x가 유리통 안쪽, 오른쪽 앞발은 좌우 반전
+    ctx.scale(sqx, sqy);
+
+    // 소프트 그림자 + 털 외곽선(짙은 테마색)
+    ctx.save();
+    ctx.shadowColor = 'rgba(70,40,15,0.30)'; ctx.shadowBlur = 11 * B; ctx.shadowOffsetY = 4 * B;
+    ctx.fillStyle = pal.deep;
+    pawShapesPath(ctx, r, 2.4 * B); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = pal.deep;
+    pawShapesPath(ctx, r, 2.4 * B); ctx.fill();
+    // 털 채움 — 테마 파스텔 그라데이션
+    var fg = ctx.createRadialGradient(-r * 0.30, -r * 0.42, r * 0.05, -r * 0.05, 0, r * 1.85);
+    fg.addColorStop(0, pal.hi); fg.addColorStop(0.52, pal.base); fg.addColorStop(1, pal.lo);
+    ctx.fillStyle = fg;
+    pawShapesPath(ctx, r, 0); ctx.fill();
+
+    // 입체 셰이딩 + 상단 광택 (실루엣 안쪽만)
+    ctx.save();
+    pawShapesPath(ctx, r, 0); ctx.clip();
+    var sh = ctx.createLinearGradient(0, -r * 0.3, 0, r * 1.15);
+    sh.addColorStop(0, 'rgba(70,30,20,0)'); sh.addColorStop(0.62, 'rgba(70,30,20,0.05)'); sh.addColorStop(1, 'rgba(70,30,20,0.20)');
+    ctx.fillStyle = sh; ctx.fillRect(-r * 1.6, -r * 1.4, r * 3.2, r * 2.9);
+    var gl = ctx.createRadialGradient(-r * 0.45, -r * 0.48, r * 0.03, -r * 0.45, -r * 0.48, r * 0.95);
+    gl.addColorStop(0, 'rgba(255,255,255,0.62)'); gl.addColorStop(0.5, 'rgba(255,255,255,0.16)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gl; ctx.fillRect(-r * 1.6, -r * 1.4, r * 3.2, r * 2.9);
+    ctx.restore();
+
+    // 분홍 젤리 육구 — 발가락 콩 3개 + 메인 패드
+    var beanGrad = ctx.createRadialGradient(-r * 0.08, -r * 0.20, r * 0.02, -r * 0.02, 0, r * 0.80);
+    beanGrad.addColorStop(0, '#fff0f5'); beanGrad.addColorStop(0.42, '#ffa6c4'); beanGrad.addColorStop(1, '#ff6f9b');
+    var beanRim = '#e0588a';
+    var beans = [
+      { x: r * 0.46, y: -r * 0.56, rx: r * 0.185, ry: r * 0.235, rot: -0.32 },
+      { x: r * 0.66, y: r * 0.01, rx: r * 0.195, ry: r * 0.250, rot: 0.00 },
+      { x: r * 0.44, y: r * 0.59, rx: r * 0.180, ry: r * 0.225, rot: 0.32 }
+    ];
+    for (var i = 0; i < beans.length; i++) {
+      var b = beans[i];
+      ctx.save();
+      ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+      ctx.fillStyle = beanRim;
+      ctx.beginPath(); ctx.ellipse(0, 0, b.rx + 1.5 * B, b.ry + 1.5 * B, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = beanGrad;
+      ctx.beginPath(); ctx.ellipse(0, 0, b.rx * (1 - 0.10 * squeeze), b.ry, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.beginPath(); ctx.ellipse(-b.rx * 0.30, -b.ry * 0.42, b.rx * 0.34, b.ry * 0.22, -0.5, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = beanRim; pawMainPadPath(ctx, r, 1.5 * B); ctx.fill();
+    ctx.fillStyle = beanGrad; pawMainPadPath(ctx, r, 0); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.66)';
+    ctx.beginPath(); ctx.ellipse(-r * 0.22, -r * 0.16, r * 0.15, r * 0.08, -0.5, 0, TAU); ctx.fill();
+
+    // 발끝 발톱 — 유리통 벽을 꾹 쥐는 작은 발톱 3개
+    var clawA = clamp(grip * 1.15, 0, 1);
+    if (clawA > 0.05) {
+      drawPawClaw(r * 1.00, -r * 0.58, r * 0.40, clawA);
+      drawPawClaw(r * 1.06, r * 0.01, r * 0.42, clawA);
+      drawPawClaw(r * 0.99, r * 0.60, r * 0.40, clawA);
+    }
+
+    // 유리 눌림 하이라이트 + 압력선 (꾹 누를수록 진해짐)
+    var ga = clamp(grip * (0.34 + 0.42 * squeeze) + hit * 0.45, 0, 0.95);
+    if (ga > 0.02) {
+      ctx.save();
+      ctx.globalAlpha *= ga;
+      ctx.strokeStyle = '#ffffff'; ctx.lineCap = 'round';
+      ctx.lineWidth = 2.4 * B; ctx.shadowColor = 'rgba(255,255,255,0.9)'; ctx.shadowBlur = 6 * B;
+      ctx.beginPath(); ctx.ellipse(r * 1.08, 0, r * 0.10, r * 0.72, 0, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
+      ctx.shadowBlur = 0; ctx.lineWidth = 1.6 * B;
+      ctx.globalAlpha *= 0.55 + 0.45 * squeeze;
+      ctx.beginPath(); ctx.moveTo(r * 1.06, -r * 0.50); ctx.lineTo(r * 1.26, -r * 0.64); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r * 1.06, r * 0.50); ctx.lineTo(r * 1.26, r * 0.64); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawShakePaws(so) {
     var g = geo, B = g.base;
-    var e = so.e;
-    var vis = Math.min(easeOutCubic(clamp(e / 0.16, 0, 1)), easeOutCubic(clamp((1 - e) / 0.18, 0, 1)));
-    if (vis <= 0.01) return;
-    var side = shakeSide;                     // +1 right, -1 left
-    var r = 34 * B * (0.9 + 0.1 * vis);
-    var gripX = side > 0 ? g.ox + g.jarW - 10 * B : g.ox + 10 * B;
-    var gripY = g.oy + g.jarH * 0.42;
-    var off = (1 - vis) * (r * 2.4 + 60 * B) * side;
-    var px = gripX + off, py = gripY;
-    var edgeX = side > 0 ? cw + 12 : -12;
+    if (!g || shakeAnimT <= 0) return;
+    var t = so.e * shakeDurCur;                   // 0 → 1.05s
+    var T_IN = SHAKE_PAW_IN, T_OUT = SHAKE_PAW_OUT, T_END = shakeDurCur;
+    if (t >= T_END) return;
+    var pal = PAW_PALETTES[currentTheme] || PAW_PALETTES.cat;
+
+    var r = 30 * B;                                // 통통한 앞발 반지름
+    var gripY = g.oy + g.jarH * 0.44;
+    // 등장(0→1 · 앞쪽에서 보이는 슬라이드 인 → 촥!) · 퇴장(가속하며 1→0 · 쏙~)
+    var inP = clamp(t / T_IN, 0, 1);
+    var outP = clamp((t - T_OUT) / Math.max(0.001, T_END - T_OUT), 0, 1);
+    var slide = (1 - Math.pow(1 - inP, 2.4)) * (1 - Math.pow(outP, 1.5));
+    // 잡은 상태(등장 끝 ~ 퇴장 시작)
+    var grip = clamp((t - T_IN * 0.72) / (T_IN * 0.28), 0, 1) * (1 - outP);
+    // 스웨이와 정확히 같은 박자 (so.ph ∈ 약 -1..1 · shakeDir)
+    var ph = clamp(so.ph, -1.2, 1.2) * so.env;
+    var tilt = shakeDir * ph * 0.105 * grip;       // 유리통과 함께 기우는 회전(감쇠는 so.env)
+    var squeeze = Math.abs(ph) * grip;             // 벽을 꾹 누르는 정도
+    var hit = clamp(1 - Math.abs(t - T_IN) / 0.10, 0, 1);   // 접촉 순간 "톡" 스쿼시 펄스
+    var fade = clamp((T_END - t) / 0.05, 0, 1);
+
+    // 좌·우 그립 중심 (캔버스 안쪽으로 clamp — 390·360 어떤 폭에서도 화면 밖으로 안 나감)
+    var gripL = { x: clamp(g.ox + g.frame * 0.55, r + 6, g.w), y: gripY };
+    var gripR = { x: clamp(g.ox + g.jarW - g.frame * 0.55, 0, cw - r - 6), y: gripY };
 
     ctx.save();
-    // fluffy arm reaching in from the screen edge
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#b98a5a';
-    ctx.lineWidth = r * 1.42 + 5 * B;
-    ctx.beginPath(); ctx.moveTo(edgeX, py + r * 0.12); ctx.lineTo(px, py); ctx.stroke();
-    ctx.strokeStyle = '#fff7e9';
-    ctx.lineWidth = r * 1.42;
-    ctx.beginPath(); ctx.moveTo(edgeX, py + r * 0.12); ctx.lineTo(px, py); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = r * 0.34;
-    ctx.beginPath(); ctx.moveTo(edgeX, py - r * 0.22); ctx.lineTo(px, py - r * 0.3); ctx.stroke();
+    ctx.globalAlpha *= fade;
 
-    // paw
-    ctx.translate(px, py);
-    ctx.rotate(side * -0.12);
-    ctx.shadowColor = 'rgba(70, 40, 15, 0.30)'; ctx.shadowBlur = 10 * B; ctx.shadowOffsetY = 3 * B;
-    ctx.fillStyle = '#b98a5a';
-    ctx.beginPath(); ctx.arc(0, 0, r + 4.5 * B, 0, TAU); ctx.fill();
-    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    var pg = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
-    pg.addColorStop(0, '#ffffff'); pg.addColorStop(0.7, '#fff1dd'); pg.addColorStop(1, '#ffdcb9');
-    ctx.fillStyle = pg;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-    // pink toe beans + main pad
-    ctx.fillStyle = '#ff9dbb';
-    for (var k = -1; k <= 1; k++) {
-      var a = -Math.PI / 2 + k * 0.62;
-      var bx = Math.cos(a) * r * 0.58, by = Math.sin(a) * r * 0.58;
-      ctx.beginPath(); ctx.ellipse(bx, by, r * 0.17, r * 0.22, a + Math.PI / 2, 0, TAU); ctx.fill();
+    for (var s = -1; s <= 1; s += 2) {
+      var gc = s < 0 ? gripL : gripR;
+      var offX = s < 0 ? -(r + 9 * B) : (cw + r + 9 * B);
+      var px = lerp(offX, gc.x, slide);
+      var py = gripY + Math.sin(t * 26) * 1.1 * B * grip;
+      var edgeX = s < 0 ? -(r * 1.25) : (cw + r * 1.25);
+      var edgeY = gripY + r * 0.42;
+      drawShakePawArm(px, py, edgeX, edgeY, r, B, pal, ph, tilt);
+      drawOneShakePaw(s, px, py, r, B, pal, tilt, squeeze, hit, grip, inP, outP);
+      // 접촉 "톡!" 스파크 — 앞발·유리 위에 선명하게 보이도록 앞발 다음에 그린다
+      drawPawContactFx(gc, s, t, r, B);
+      // 퇴장 반짝임 — 젤리 발이 빠지는 자리에서 작은 별가루 페이드아웃
+      if (outP > 0.02 && outP < 0.98) {
+        var ea = (1 - outP) * 0.9;
+        drawPawStar4(gc.x - s * r * 0.85, gripY - r * 0.55, 5.5 * B * (1 - outP * 0.5), outP * 2.2, '#fff3b0', ea);
+        drawPawStar4(gc.x - s * r * 1.15, gripY + r * 0.42, 4.2 * B * (1 - outP * 0.5), -outP * 1.8, '#ffffff', ea);
+      }
     }
-    ctx.beginPath(); ctx.ellipse(0, r * 0.12, r * 0.36, r * 0.30, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath(); ctx.ellipse(-r * 0.38, -r * 0.42, r * 0.16, r * 0.09, -0.5, 0, TAU); ctx.fill();
     ctx.restore();
   }
 
@@ -4971,7 +5283,7 @@
     drawFrame();
     drawGlassFront();
     if (state === 'playing' && comboGlow > 0.02) drawComboNeon(comboGlow);
-    if (shakeAnimT > 0) drawShakePaw(so);
+    if (shakeAnimT > 0) drawShakePaws(so);
     drawHeldAndGuide();
     drawParticles();
     drawHammerFx();
@@ -5450,6 +5762,7 @@
   }
 
   function init() {
+    bootAtMs = (window.performance && performance.now) ? performance.now() : Date.now();
     cacheEls();
     canvas = els.canvas;
     ctx = canvas.getContext('2d');
@@ -5627,6 +5940,8 @@
           shakeDangerFree: +Math.max(0, shakeDangerFreeUntil - time).toFixed(2),
           shakeStats: { motion: shakeStats.motion, button: shakeStats.button, ads: shakeStats.ads, adShakes: shakeStats.adShakes },
           adCapability: adCapability(), appVersionLabel: appVersionLabel(), updateOpen: updateOpen,
+          updateMode: updateMode, updateLatest: updateInfo ? updateInfo.latestVersion : '', updateInstalled: updateInfo ? updateInfo.installedVersion : '',
+          updateSkip: lsGet(LS_UPD_SKIP, ''), updateDataMode: els.updateModal ? (els.updateModal.getAttribute('data-mode') || '') : '',
           updateShown: !!(els.updateModal && els.updateModal.classList.contains('show')),
           updateTitleText: els.updateTitle ? els.updateTitle.textContent : '', updateBodyText: els.updateBody ? els.updateBody.textContent : '',
           updateGoText: els.updateGoBtn ? els.updateGoBtn.textContent : '', updateGoHref: els.updateGoBtn ? (els.updateGoBtn.getAttribute('href') || '') : '', updateCloseText: els.updateCloseBtn ? els.updateCloseBtn.textContent : '',
@@ -5801,6 +6116,7 @@
     };
 
     requestAnimationFrame(frame);
+    checkAutoUpdatePrompt();               // 📲 앱 진입 시 version.json 기반 자동 업데이트 안내 (앱 환경에서만)
   }
 
   if (document.readyState === 'loading') {

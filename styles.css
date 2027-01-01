@@ -81,6 +81,8 @@ body::before {
   display: flex;
   flex-direction: column;
   padding-top: env(safe-area-inset-top);
+  /* 🐾 흔들기 jarShakeX translateX(±5px)·고양이 앞발 연출이 화면 밖 가로 오버플로를 만들지 않게 클리핑 */
+  overflow-x: clip;
 }
 
 @media (min-width: 640px) and (min-height: 640px) {
